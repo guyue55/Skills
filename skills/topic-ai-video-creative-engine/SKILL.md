@@ -42,7 +42,7 @@ description: "全流程 AI 视频与短剧/漫剧工业级创作中枢，涵盖�
 ├────┼─────────────────────────────┼────────────────────────────────────────────────────┤
 │ S6 │ 确定性分镜提示词编译        │ 七段式自包含公式 + 动态字幕特效 + 旁白对位 + 脱敏  │
 ├────┼─────────────────────────────┼────────────────────────────────────────────────────┤
-│ S7 │ 异构模型路由与生片执行      │ Kling 3.0 / Seedance 2.5 / Wan 2.6 / Veo 3.1 智能分发│
+│ S7 │ 异构模型路由与生片执行      │ Kling 3.0 / Seedance 2.5 / MiniMax H3 / Veo 3.1 / Wan 2.2 智能分发│
 ├────┼─────────────────────────────┼────────────────────────────────────────────────────┤
 │ S8 │ 声画对齐、动态闪避四轨混音  │ TTS/旁白气口对齐 + 侧链闪避 (-10dB) + EBU R128     │
 ├────┼─────────────────────────────┼────────────────────────────────────────────────────┤
@@ -118,17 +118,21 @@ description: "全流程 AI 视频与短剧/漫剧工业级创作中枢，涵盖�
 
 ## 🧰 四、配套自动化脚本工具箱 (Scripts Reference)
 
-本技能内置 4 套经过物理验证的 Python CLI 工具：
+本技能内置 5 套经过物理验证的 Python CLI 工具（含 `UnifiedShotIR` 统一中间层与多模型适配器）：
 
 ```bash
 # 1. 长篇小说/文本智能解构器 (含原著真值矩阵提取)
 python3 skills/topic-ai-video-creative-engine/scripts/novel_screenplay_decompiler.py \
     --input novel_chapter.txt --output-dir ./output --episode-id EP_001 --canonical-strict
 
-# 2. 确定性分镜提示词编译器 (支持四层资产锁、动态字幕与真人旁白)
+# 2. 确定性分镜提示词编译器 v2.0 (UnifiedShotIR -> 多模型方言适配器，严格隔离工程混音轨)
 python3 skills/topic-ai-video-creative-engine/scripts/cinematic_prompt_compiler.py \
-    --shot-text "主角拔剑横扫击碎石柱" --director "徐克新武侠" --blend "杜琪峰几何站位" --model "Seedance 2.5" \
-    --age-tier "17岁青年微骨感冷峻面容" --subtitle-fx "动态金色行草字幕 '落羽神恋曲 · 微波震颤'"
+    --director arcane --blend mielgo --subject "a young inventor" \
+    --action "adjusting brass goggles under neon rain" --scene "rainy steampunk alley" \
+    --model auto --image-model flux
+
+# 3. 多模型方言适配器独立自测 (覆盖 Flux/Midjourney/NanoBanana/GPT-Image + Seedance/MiniMax H3/Kling/Veo/Wan)
+python3 skills/topic-ai-video-creative-engine/scripts/prompt_adapters.py
 
 # 3. 四轨音频混音与动态闪避配置器
 python3 skills/topic-ai-video-creative-engine/scripts/audio_stem_mixer.py \
@@ -190,7 +194,7 @@ python3 skills/topic-ai-video-creative-engine/scripts/director_audit_gate.py \
 详细技术文档与规范可按需深入查阅本技能子目录：
 *   📖 **工业 SOP 体系**：[`references/01_industrial_pipeline_sop.md`](references/01_industrial_pipeline_sop.md)
 *   📖 **提示词语法与焦段词典**：[`references/02_cinematic_prompt_grammar.md`](references/02_cinematic_prompt_grammar.md)
-*   📖 **50 大导演流派与调度**：[`references/03_director_archetypes_and_blocking.md`](references/03_director_archetypes_and_blocking.md)
+*   📖 **120 大导演流派与调度**：[`references/03_director_archetypes_and_blocking.md`](references/03_director_archetypes_and_blocking.md)
 *   📖 **动作力学与三层特效**：[`references/04_action_kinetics_and_vfx.md`](references/04_action_kinetics_and_vfx.md)
 *   📖 **FACS 微表情与眼神轨迹**：[`references/05_facs_acting_and_micro_expressions.md`](references/05_facs_acting_and_micro_expressions.md)
 *   📖 **音频混音与 Voice ID 矩阵**：[`references/06_audio_mixing_and_voice_matrix.md`](references/06_audio_mixing_and_voice_matrix.md)

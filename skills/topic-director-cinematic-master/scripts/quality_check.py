@@ -4,9 +4,9 @@
 quality_check.py - topic-director-cinematic-master 物理质量校验脚本
 校验内容：
 1. SKILL.md Frontmatter 与目录名一致性
-2. 所有核心资产与 8 大流派知识库引用文档完整性
+2. 所有核心资产与 11 大系 120 大流派知识库引用文档完整性
 3. 扫描绝对路径与 TODO 占位符
-4. 物理执行 director_synthesizer.py 自测与 80 大流派遍历
+4. 物理执行 director_synthesizer.py 自测与 120 大流派遍历
 """
 
 import os
@@ -25,6 +25,7 @@ def run_check():
     print("🔍 [1/4] 检查必要文件与 11 大系 120 个导演流派知识库引用完整性...")
     required_files = [
         "SKILL.md",
+        "assets/archetypes_registry.json",
         "scripts/director_synthesizer.py",
         "references/directorial-archetypes-matrix.md",
         "references/cinematography-storyboard-guide.md",
@@ -53,7 +54,7 @@ def run_check():
         if not os.path.exists(full_path):
             print(f"❌ 缺失必要文件: {rel_path}")
             sys.exit(1)
-    print("✅ 所有 22 项必要文件与知识库引用均完整存在。")
+    print(f"✅ 所有 {len(required_files)} 项必要文件与知识库引用均完整存在。")
 
     # 2. 校验 SKILL.md
     print("🔍 [2/4] 校验 SKILL.md 结构与 Frontmatter 规范...")

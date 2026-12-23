@@ -95,11 +95,13 @@ def check_moderation_risks(
     duration_sec: int = 0,
     beats: List[Dict[str, Any]] | None = None,
     pacing: str = "snappy",
+    has_continuity_lock: bool = False,
 ) -> List[str]:
     """
-    通用风控与节奏密度前置体检：
+    通用风控、节奏密度与背景一致性前置体检：
     1. 拦截常见商业商标 / 强版权 IP / 高危暴力色情词，提前给出替换建议；
-    2. 针对 fast/snappy 快节奏动作镜头，检测单拍平均时长过长（>2.2s），预警 AI 自动补慢动作。
+    2. 针对 fast/snappy 快节奏动作镜头，检测单拍平均时长过长（>2.2s），预警 AI 自动补慢动作；
+    3. 针对剧烈甩镜/环绕且未设置 continuity_lock 的镜头，预警背景建筑/柱子消失或浮现重绘。
     """
     warnings: List[str] = []
     text = prompt_text or ""
@@ -119,6 +121,11 @@ def check_moderation_risks(
             warnings.append(
                 f"[节奏预警] 当前 {duration_sec}s 仅有 {len(beat_list)} 个节拍（平均 {duration_sec / len(beat_list):.1f}s/拍），fast 打斗建议加密到 ≥{max(4, int(round(duration_sec / 1.8)))} 拍（每拍 1–2s 一次攻防碰撞）。"
             )
+
+    if not has_continuity_lock and re.search(r"\b(whip[- ]?pan|rapid\s+orbit|360[- ]?degree|fast\s+pan)\b", text, flags=re.IGNORECASE):
+        warnings.append(
+            "[一致性预警] 检测到剧烈甩镜/环绕且未设置 continuity_lock；AI 易在转镜时丢弃并重绘背景柱子/建筑。建议补充 continuity_lock（固定建筑结构与地标位置），或改用场景参考图/首帧锚定（I2V/R2V）分镜拼接。"
+        )
     return warnings
 
 
@@ -378,9 +385,21 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
     }
 
 
-def _preflight_field(text: str, duration_sec: int, beats: List[Dict[str, Any]], pacing: str) -> Dict[str, Any]:
+def _preflight_field(
+    text: str,
+    duration_sec: int,
+    beats: List[Dict[str, Any]],
+    pacing: str,
+    has_continuity_lock: bool = False,
+) -> Dict[str, Any]:
     """统一生成可选 preflight_warnings 字段，避免在正常输出中塞入空列表"""
-    warnings = check_moderation_risks(text, duration_sec=duration_sec, beats=beats, pacing=pacing)
+    warnings = check_moderation_risks(
+        text,
+        duration_sec=duration_sec,
+        beats=beats,
+        pacing=pacing,
+        has_continuity_lock=has_continuity_lock,
+    )
     return {"preflight_warnings": warnings} if warnings else {}
 
 
@@ -445,6 +464,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     pacing = (ir.get("pacing") or "snappy").lower().strip()
     pacing_str = _pacing_clause(pacing)
     cont_str = _continuity_clause(ir)
+    has_clock = bool(sanitize_visual_text(ir.get("continuity_lock") or ""))
     if cont_str:
         pacing_str = f"{cont_str} {pacing_str}"
     dialogue = _escape_dialogue(ir.get("dialogue") or "")
@@ -521,6 +541,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             duration_sec=eff_dur,
             beats=beats,
             pacing=pacing,
+            has_continuity_lock=has_clock,
         )
         return {
             "model": model_id,
@@ -574,7 +595,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 **dur_info,
                 "aspect_ratio": ar,
                 "references": refs,
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock),
             },
         }
 
@@ -612,7 +633,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "pacing": pacing,
                 **dur_info,
                 "aspect_ratio": ar,
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock),
             },
         }
 
@@ -660,7 +681,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "pacing": pacing,
                 **dur_info,
                 "aspect_ratio": ar,
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing, has_clock),
             },
         }
 
@@ -690,7 +711,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "aspect_ratio": ar,
                 "resolution": "1080p",
                 "references": refs,
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock),
             },
         }
 
@@ -875,11 +896,12 @@ def run_adapter_tests() -> bool:
     ms_veo = compile_multi_shot([sample_ir, {**sample_ir, "action": "stepping back"}], "veo")
     assert "[00:00-00:06]" in ms_veo["prompt"]
 
-    # 9. Seedance beats 去重 + 保留时间段与对白 + 风控/节奏密度预警
+    # 9. Seedance beats 去重 + 保留时间段与对白 + 风控/节奏密度/背景一致性预警
     sd_beats = compile_video_prompt({
         **sample_ir,
         "duration_sec": 10,
         "pacing": "fast",
+        "camera_movement": "aggressive whip-pan tracking shot",
         "environment": "ancient bridge in storm",
         "lighting": "IMAX storm lighting",
         "timeline_beats": [
@@ -894,6 +916,7 @@ def run_adapter_tests() -> bool:
     pw = sd_beats["api_params"].get("preflight_warnings", [])
     assert any("IMAX" in w for w in pw), f"expected IMAX warning, got {pw}"
     assert any("节奏预警" in w for w in pw), f"expected pacing warning, got {pw}"
+    assert any("一致性预警" in w for w in pw), f"expected continuity warning, got {pw}"
 
     print("✅ [prompt_adapters v2.0] 全部 9 项 2026 官方标准单元测试通过！")
     return True

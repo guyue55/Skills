@@ -101,11 +101,12 @@ def validate_ir(ir: Dict[str, Any]) -> Dict[str, Any]:
     if ar not in {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}:
         warnings.append(f"画幅比例 '{ar}' 非主流标准，建议改为 16:9 / 9:16 / 1:1。")
 
-    dur = ir.get("duration_sec", 5)
-    if isinstance(dur, bool) or not isinstance(dur, int):
-        errors.append(f"duration_sec='{dur}' 必须为整数秒（不可为布尔值或小数）。")
-    elif dur < 1 or dur > 30:
-        errors.append(f"duration_sec={dur} 超出主流视频模型单次生成边界 (1–30s)。")
+    dur = ir.get("duration_sec")
+    if dur is not None and dur != "" and dur != "auto":
+        if isinstance(dur, bool) or not isinstance(dur, int):
+            errors.append(f"duration_sec='{dur}' 必须为整数秒或留空自动评估。")
+        elif dur < 1 or dur > 30:
+            errors.append(f"duration_sec={dur} 超出主流视频模型单次生成边界 (1–30s)。")
 
     mode = str(ir.get("mode", "t2v")).lower().strip()
     if mode not in {"t2v", "i2v", "flf2v", "r2v"}:
@@ -162,13 +163,15 @@ class CinematicPromptCompiler:
                 shot_size=shot_data.get("shot_size", "medium shot"),
                 camera_angle=shot_data.get("camera_angle", "eye-level"),
                 camera_movement=shot_data.get("camera_movement", ""),
-                duration_sec=int(shot_data.get("duration_sec", 5)),
+                duration_sec=shot_data.get("duration_sec") or 0,
                 reference_assets=shot_data.get("reference_assets", []),
                 mode=shot_data.get("mode", ""),
                 voice_style=shot_data.get("voice_style", ""),
                 music_policy=shot_data.get("music_policy", "none"),
             )
             ir = ir_obj.to_dict()
+            ir["duration_sec"] = shot_data.get("duration_sec")
+            ir["pacing"] = shot_data.get("pacing", "snappy")
         else:
             refs = shot_data.get("reference_assets", [])
             ir = {
@@ -227,7 +230,10 @@ def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
     ]
     vparams = vid.get("api_params", {})
     if vparams.get("duration_sec") and vparams.get("max_duration_sec"):
-        lines.append(f"   本次时长：{vparams['duration_sec']}s（该模型单次上限 {vparams['max_duration_sec']}s）")
+        dur_tag = "智能评估" if vparams.get("duration_auto_estimated") else "指定时长"
+        pace_map = {"snappy": "利落紧凑 (防慢吞吞)", "fast": "高燃快节奏", "calm": "舒缓抒情"}
+        pace_label = pace_map.get(vparams.get("pacing", "snappy"), vparams.get("pacing", "snappy"))
+        lines.append(f"   本次时长：{vparams['duration_sec']}s（{dur_tag}，该模型单次上限 {vparams['max_duration_sec']}s） | 节奏：{pace_label}")
     if preset_tip:
         lines.append(f"   选型理由：{preset_tip}")
 
@@ -283,6 +289,8 @@ def main():
     parser.add_argument("--dialogue", default="", help="原生对白台词")
     parser.add_argument("--voice-style", default="", help="音色与情绪 (如 warm gentle voice)")
     parser.add_argument("--music-policy", choices=["none", "ambient_only", "cinematic_score"], default="none", help="音乐策略")
+    parser.add_argument("--duration", type=int, default=0, help="单镜秒数（0=按台词/动作智能评估最佳时长）")
+    parser.add_argument("--pacing", choices=["snappy", "fast", "calm"], default="snappy", help="画面节奏（默认 snappy 利落紧凑防慢吞吞）")
     parser.add_argument("--ref", action="append", default=[], help="多模态参考资产标记 (如 @Image 1)")
     parser.add_argument("--multi-shot", action="store_true", help="将 JSON 分镜列表编译为原生多镜头提示词 (Kling 3.0 / Veo 3.1 / Seedance 2.5)")
     parser.add_argument("--validate-only", action="store_true", help="仅执行 Neuro-Symbolic IR Schema 校验并输出自愈反馈 JSON")
@@ -343,6 +351,8 @@ def main():
                 "mode": args.mode,
                 "voice_style": args.voice_style,
                 "music_policy": args.music_policy,
+                "duration_sec": args.duration if args.duration > 0 else None,
+                "pacing": args.pacing,
             })
         ]
 

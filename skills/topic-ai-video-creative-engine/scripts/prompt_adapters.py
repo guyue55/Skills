@@ -35,7 +35,46 @@ MODEL_MAX_DURATION_SEC: Dict[str, int] = {
 }
 
 
-def _apply_duration_limit(requested_dur: int, model_key: str) -> Dict[str, Any]:
+def estimate_optimal_duration(ir: Dict[str, Any]) -> int:
+    """
+    智能评估单镜最佳时长（当用户未显式指定 duration_sec 时自动调用）：
+    - 若存在 timeline_beats，优先取末拍 end 秒数
+    - 若存在对白，按语速估算（中文≈4字/s，英文≈2.5词/s）+ 1s 气口余量
+    - 无对白单动作默认采用更利落防拖沓的 4–5s，复杂多动作 6–8s
+    """
+    raw_beats = ir.get("timeline_beats")
+    if isinstance(raw_beats, list):
+        ends = [
+            _safe_int(b.get("end"), 0, 0, 30)
+            for b in raw_beats if isinstance(b, dict)
+        ]
+        if ends and max(ends) > 0:
+            return max(3, max(ends))
+
+    dialogue = (ir.get("dialogue") or "").strip()
+    action = str(ir.get("action") or "")
+    # 估算对白所需秒数
+    cn_chars = len(re.findall(r"[\u4e00-\u9fff]", dialogue))
+    en_words = len(re.findall(r"[A-Za-z]+", dialogue))
+    dial_sec = (cn_chars / 4.0) + (en_words / 2.5) + (1.0 if dialogue else 0.0)
+
+    # 动作复杂度估算（利落短镜基准 4s）
+    act_words = len(action.split())
+    act_sec = 4 if act_words <= 10 else (5 if act_words <= 22 else 6)
+    return max(3, min(30, int(round(max(act_sec, dial_sec)))))
+
+
+def _pacing_clause(pacing: str = "snappy") -> str:
+    """返回节奏控制指令（默认 snappy 利落紧凑，避免 AI 视频常见慢吞吞/假慢动作）"""
+    p = (pacing or "snappy").lower().strip()
+    if p == "fast":
+        return "Fast dynamic pacing, sharp momentum, crisp responsive movement."
+    if p == "calm":
+        return "Gentle calm pacing, unhurried natural breathing rhythm."
+    return "Crisp real-time pacing, brisk responsive motion, no sluggish drag."
+
+
+def _apply_duration_limit(requested_dur: int, model_key: str, auto_estimated: bool = False) -> Dict[str, Any]:
     """按官方上限钳制单次时长，并返回是否超限及用户可读提醒"""
     cap = MODEL_MAX_DURATION_SEC.get(model_key, 15)
     effective = max(1, min(requested_dur, cap))
@@ -43,7 +82,13 @@ def _apply_duration_limit(requested_dur: int, model_key: str) -> Dict[str, Any]:
         f"你要求的 {requested_dur}s 超过 {model_key} 单次上限 {cap}s，已按 {cap}s 配置（建议拆成多镜拼接，或长镜改用 Seedance 2.5 最高 30s）。"
         if requested_dur > cap else ""
     )
-    return {"duration_sec": effective, "requested_duration_sec": requested_dur, "max_duration_sec": cap, "duration_warning": warning}
+    return {
+        "duration_sec": effective,
+        "requested_duration_sec": requested_dur,
+        "max_duration_sec": cap,
+        "duration_auto_estimated": auto_estimated,
+        "duration_warning": warning,
+    }
 
 
 # 现代模型普遍排斥的劣化废词（Buzzwords）与工程混音参数正则
@@ -63,15 +108,15 @@ _PARAM_TRANSLATIONS = {
 _VEO_TEMPORAL_WORDS = [r"\bthen\b", r"\bnext\b", r"\bafter that\b", r"\bfinally\b"]
 
 _MINIMAX_CAMERA_MAP = [
-    (["push in", "push-in", "推镜头", "前推"], "slow push-in"),
-    (["pull out", "pull-back", "拉远", "后拉"], "slow dolly pull-out"),
+    (["push in", "push-in", "推镜头", "前推"], "smooth push-in"),
+    (["pull out", "pull-back", "拉远", "后拉"], "smooth dolly pull-out"),
     (["pan left", "左摇"], "pan left"),
     (["pan right", "右摇"], "pan right"),
     (["tilt up", "上仰", "仰拍"], "tilt up"),
     (["tilt down", "下俯", "俯拍"], "tilt down"),
     (["track", "follow", "跟拍", "滑轨"], "steady tracking shot"),
     (["shake", "handheld", "手持", "震颤"], "locked eye-level frame with subtle handheld micro-movement"),
-    (["zoom in", "变焦推"], "slow zoom in"),
+    (["zoom in", "变焦推"], "crisp zoom in"),
     (["static", "locked", "固定"], "static locked-off frame"),
 ]
 
@@ -274,9 +319,13 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     medium = sanitize_visual_text(ir.get("medium", ""))
     neg = sanitize_visual_text(ir.get("negative_constraints", ""))
     ar = ir.get("aspect_ratio", "16:9") or "16:9"
-    dur = _safe_int(ir.get("duration_sec"), default=5, lo=1, hi=30)
+    raw_dur = ir.get("duration_sec")
+    auto_dur = raw_dur is None or isinstance(raw_dur, bool) or str(raw_dur).strip() in ("", "0", "auto")
+    dur = estimate_optimal_duration(ir) if auto_dur else _safe_int(raw_dur, default=estimate_optimal_duration(ir), lo=1, hi=30)
+    pacing = (ir.get("pacing") or "snappy").lower().strip()
+    pacing_str = _pacing_clause(pacing)
     dialogue = _escape_dialogue(ir.get("dialogue") or "")
-    voice_style = sanitize_visual_text(ir.get("voice_style", "natural clear voice"))
+    voice_style = sanitize_visual_text(ir.get("voice_style") or "") or "natural clear voice"
     ambient = sanitize_visual_text(ir.get("ambient_audio", "natural room tone matching the scene"))
     raw_refs = ir.get("reference_assets")
     refs: List[str] = [str(r) for r in raw_refs if r] if isinstance(raw_refs, list) else []
@@ -289,7 +338,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     if "seedance" in m:
         is_v20 = any(tag in m for tag in ("2.0", "2_0", "v2")) and "2.5" not in m and "2_5" not in m
         model_id = "seedance_2.0" if is_v20 else "seedance_2.5"
-        dur_info = _apply_duration_limit(dur, model_id)
+        dur_info = _apply_duration_limit(dur, model_id, auto_dur)
         img_refs = [r for r in refs if "@Image" in r]
         vid_refs = [r for r in refs if "@Video" in r]
         ref_lines = []
@@ -316,17 +365,18 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         prompt = (
             f"{prefix}{shot_text}\n"
             f"{style_line}"
+            f"Pacing: {pacing_str}\n"
             f"Audio: {ambient}. {_music_clause(music_policy, 'seedance')}"
         )
         return {
             "model": model_id,
             "prompt": _strip_mj_flags(prompt),
-            "api_params": {"mode": mode, **dur_info, "aspect_ratio": ar, "references": refs},
+            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "references": refs},
         }
 
     # 2. MiniMax H3 (Hailuo 3.0，单次 4–15s) 官方全模态时间线结构
     if "minimax" in m or "hailuo" in m or "h3" in m:
-        dur_info = _apply_duration_limit(dur, "minimax_h3")
+        dur_info = _apply_duration_limit(dur, "minimax_h3", auto_dur)
         eff_dur = dur_info["duration_sec"]
         ref_setup = (
             f"{', '.join(refs)} defines the subject identity and proportions. Preserve appearance throughout.\n"
@@ -348,18 +398,18 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             f"{ref_setup}"
             f"Scene: {shot_size} in {env}, {lighting}, {medium}.\n"
             f"Timeline: {timeline_str}\n"
-            f"Camera: {move}.\n"
+            f"Camera: {move}. {pacing_str}\n"
             f"Audio: {ambient}. {_music_clause(music_policy, 'minimax')}"
         )
         return {
             "model": "minimax_h3",
             "prompt": _strip_mj_flags(prompt),
-            "api_params": {"mode": mode, **dur_info, "aspect_ratio": ar, "references": refs},
+            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "references": refs},
         }
 
     # 3. Kling 3.0 (单次最长 15s，支持最多 6 镜原生多镜 + 音色 + 独立负向词)
     if "kling" in m:
-        dur_info = _apply_duration_limit(dur, "kling_3.0")
+        dur_info = _apply_duration_limit(dur, "kling_3.0", auto_dur)
         eff_dur = dur_info["duration_sec"]
         speaker = f"@{ir.get('speaker_tag', 'Lead')}"
         dial_phrase = f' {speaker} says in a {voice_style}: "{dialogue}"' if dialogue else ""
@@ -367,19 +417,19 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             f"[Shot 1 ({eff_dur}s): {shot_size}, {angle}] "
             f"{subject}, {action}. "
             f"{env}, {lighting}, {optics}, {medium}. "
-            f"Camera movement: {move} (kept independent from complex body physics).{dial_phrase} "
+            f"Camera movement: {move} (kept independent from complex body physics). {pacing_str}{dial_phrase} "
             f"Audio: {ambient}. {_music_clause(music_policy, 'kling')}"
         )
         return {
             "model": "kling_3.0",
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
-            "api_params": {"mode": mode, **dur_info, "aspect_ratio": ar},
+            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
         }
 
     # 4. Google Veo 3.1 (单次最长 8s，五段式 + Audio/SFX + 时间戳多镜 + flf2v 首尾帧)
     if "veo" in m:
-        dur_info = _apply_duration_limit(dur, "veo_3.1")
+        dur_info = _apply_duration_limit(dur, "veo_3.1", auto_dur)
         if mode == "flf2v":
             dial_phrase = f' Audio: The character speaks, "{dialogue}".' if dialogue else f" Audio: {ambient}."
             prompt = (
@@ -416,15 +466,15 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         }
 
     # 5. Alibaba Wan 2.2 (开源静音视觉模型：单次约 5–8s、I2V 不重复外观、CFG=3.5、16 倍数分辨率、4n+1 帧)
-    dur_info = _apply_duration_limit(dur, "wan_2.2")
+    dur_info = _apply_duration_limit(dur, "wan_2.2", auto_dur)
     lip_cue = " Opens mouth naturally with subtle lip movements as if speaking." if dialogue else ""
     if mode == "i2v":
         core_act = f"{action}." if action else "Subtle natural motion and breathing."
-        prompt = f"{core_act}{lip_cue} Camera movement: {move}."
+        prompt = f"{core_act}{lip_cue} Camera movement: {move}. {pacing_str}"
     else:
         lead = ", ".join(x for x in (subject, action) if x)
         style_tail = ", ".join(x for x in (lighting, medium) if x)
-        prompt = f"{lead}.{lip_cue} {style_tail}. Camera movement: {move}."
+        prompt = f"{lead}.{lip_cue} {style_tail}. Camera movement: {move}. {pacing_str}"
 
     safe_res = _wan_safe_resolution(ar)
     safe_frames = _wan_safe_frames(dur_info["duration_sec"])
@@ -434,6 +484,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         "negative_prompt": neg,
         "api_params": {
             "mode": mode,
+            "pacing": pacing,
             **dur_info,
             "resolution": safe_res,
             "frames": safe_frames,

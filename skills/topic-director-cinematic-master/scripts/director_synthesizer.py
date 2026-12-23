@@ -67,6 +67,11 @@ class UnifiedShotIR:
     ambient_audio: str = ""
     # 多模态参考资产槽位 (如 ["@Image 1", "@Video 1"])
     reference_assets: List[str] = field(default_factory=list)
+    # 2026 官方多模态生成模式与音画精细控制字段
+    mode: str = "t2v"              # "t2v" | "i2v" | "flf2v" (首尾帧) | "r2v" (多资产参考)
+    voice_style: str = ""          # 音色/情绪/口音 (如 "warm gentle voice")
+    music_policy: str = "none"     # "none" | "ambient_only" | "cinematic_score"
+    timeline_beats: List[Dict[str, Any]] = field(default_factory=list)
     # 后期工程轨 (仅供剧本表与混音脚本使用，绝不进入生图/视频 Prompt)
     subtitle_fx: str = ""
     audio_mix_notes: str = ""
@@ -74,6 +79,72 @@ class UnifiedShotIR:
     def to_dict(self) -> Dict[str, Any]:
         """转换为标准字典"""
         return asdict(self)
+
+
+# ZPD 第一层（小白默认入口）：6 大高频黄金场景预设，避免新手直接面对 120 个流派 ID
+PRESET_SCENES: Dict[str, Dict[str, Any]] = {
+    "baby_daily": {
+        "label": "温馨家庭 / 宝宝日常",
+        "archetype": "joe_brumm_bluey_family",
+        "blend": "naoko_yamada_kyoto_bokeh_intimacy",
+        "recommended_video": "minimax_h3",
+        "recommended_image": "nano_banana",
+        "why": "90cm 幼童平视 + 柔和奶油光影，MiniMax H3 擅长微表情与自然动作，声音细腻治愈。",
+    },
+    "vertical_drama": {
+        "label": "抖音/红果 9:16 爆款短剧",
+        "archetype": "micro_drama_hook_reversal",
+        "blend": None,
+        "recommended_video": "kling",
+        "recommended_image": "flux",
+        "why": "原生竖屏构图与强情绪反转，Kling 3.0 支持最多 6 镜原生对话切镜。",
+    },
+    "modern_anime": {
+        "label": "当代前沿治愈 / 2.5D 动画",
+        "archetype": "chris_sanders_wild_robot_impressionism",
+        "blend": "naoko_yamada_kyoto_bokeh_intimacy",
+        "recommended_video": "seedance",
+        "recommended_image": "midjourney",
+        "why": "印象派厚涂质感 + 极浅景深微动作，Midjourney v7 定风格图后交 Seedance 保持画风稳定。",
+    },
+    "cyber_action": {
+        "label": "赛博朋克 / 2.5D 高燃大片",
+        "archetype": "fortiche_arcane_painterly_2_5d",
+        "blend": "alberto_mielgo_stylized_realism",
+        "recommended_video": "seedance",
+        "recommended_image": "flux",
+        "why": "双城之战厚涂光影 + 手持临场感，Seedance 2.5 适合多资产引用与复杂运镜。",
+    },
+    "wuxia_martial": {
+        "label": "热血武侠 / 江湖对决",
+        "archetype": "tsui_hark_new_wuxia",
+        "blend": "johnnie_to_milkyway",
+        "recommended_video": "kling",
+        "recommended_image": "midjourney",
+        "why": "凌厉凌空身法 + 银河几何站位，Kling 3.0 物理布料与肢体碰撞表现扎实。",
+    },
+    "product_ad": {
+        "label": "产品商业广告 / 质感展示",
+        "archetype": "denis_villeneuve_brutalist_sci_fi",
+        "blend": None,
+        "recommended_video": "minimax_h3",
+        "recommended_image": "flux",
+        "why": "克制高级光影与宏大比例感，MiniMax H3 时间线适合产品材质、水珠与慢推镜头。",
+    },
+}
+
+
+def list_presets() -> str:
+    """输出面向新手的 6 大黄金场景预设（ZPD L1 渐进披露入口）"""
+    lines = ["# 🌟 6 大高频黄金场景预设（新手推荐直接选，无需背 120 个流派）\n"]
+    for key, p in PRESET_SCENES.items():
+        lines.append(
+            f"- **`{key}` · {p['label']}**\n"
+            f"  - 推荐生图：`{p['recommended_image']}` → 推荐视频：`{p['recommended_video']}`\n"
+            f"  - 为什么这么选：{p['why']}"
+        )
+    lines.append("\n> 进阶用户可使用 `--mode list` 展开全部 11 大系 120 流派。")
+    return "\n".join(lines)
 
 
 # 中性通用电影兜底配置（防止流派未命中时张冠李戴成特定血浆武侠风）
@@ -178,11 +249,18 @@ def build_shot_ir(
     camera_movement: str = "",
     duration_sec: int = 5,
     reference_assets: Optional[List[str]] = None,
+    mode: str = "",
+    voice_style: str = "",
+    music_policy: str = "none",
+    timeline_beats: Optional[List[Dict[str, Any]]] = None,
 ) -> UnifiedShotIR:
     """根据流派特征与场景参数构建标准 UnifiedShotIR 对象"""
     primary = resolve_archetype(archetype_key)
     blend = resolve_archetype(blend_key) if blend_key else None
     merged = _merge_archetypes(primary, blend)
+    refs = reference_assets or []
+    # 若未显式指定模式，存在参考图时自动升级为 r2v（多资产参考模式）
+    effective_mode = mode.lower().strip() if mode else ("r2v" if refs else "t2v")
 
     effective_subject = subject.strip() if subject.strip() else f"Core character within: {scene_desc}"
     effective_action = action.strip() if action.strip() else merged["action_focus"]
@@ -207,7 +285,11 @@ def build_shot_ir(
         duration_sec=duration_sec,
         dialogue=dialogue,
         ambient_audio="natural environmental ambience matching the scene",
-        reference_assets=reference_assets or [],
+        reference_assets=refs,
+        mode=effective_mode,
+        voice_style=voice_style,
+        music_policy=music_policy,
+        timeline_beats=timeline_beats or [],
     )
 
 
@@ -474,8 +556,8 @@ def run_self_tests() -> bool:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="导演级视听合成器 v2.0 (UnifiedShotIR)")
-    parser.add_argument("--mode", choices=["storyboard", "action", "script", "prompt", "audit", "compile", "list", "test"], default="list")
+    parser = argparse.ArgumentParser(description="导演级视听合成器 v2.1 (UnifiedShotIR + ZPD Presets)")
+    parser.add_argument("--mode", choices=["storyboard", "action", "script", "prompt", "audit", "compile", "list", "presets", "test"], default="presets")
     parser.add_argument("--archetype", default="shaw_chang_cheh", help="主导演流派 (ID 或别名)")
     parser.add_argument("--blend", default=None, help="辅导演流派 (双流派融合)")
     parser.add_argument("--title", default="未命名场次", help="场次/剧本标题")
@@ -492,6 +574,8 @@ def main():
 
     if args.mode == "list":
         print(list_all_archetypes())
+    elif args.mode == "presets":
+        print(list_presets())
     elif args.mode == "test":
         run_self_tests()
     elif args.mode == "storyboard":

@@ -125,13 +125,13 @@ description: "全流程 AI 视频与短剧/漫剧工业级创作中枢，涵盖�
 python3 skills/topic-ai-video-creative-engine/scripts/novel_screenplay_decompiler.py \
     --input novel_chapter.txt --output-dir ./output --episode-id EP_001 --canonical-strict
 
-# 2. 确定性分镜提示词编译器 v2.0 (UnifiedShotIR -> 多模型方言适配器，严格隔离工程混音轨)
+# 2. 确定性分镜提示词编译器 v2.1 (默认输出 ZPD 三步照抄卡片；加 --json 展开专家视图；支持 --preset / --multi-shot)
 python3 skills/topic-ai-video-creative-engine/scripts/cinematic_prompt_compiler.py \
-    --director arcane --blend mielgo --subject "a young inventor" \
-    --action "adjusting brass goggles under neon rain" --scene "rainy steampunk alley" \
-    --model auto --image-model flux
+    --preset baby_daily --subject "a 1-year-old chubby baby" \
+    --action "giggling while stacking blue blocks" --scene "warm sunlit nursery" \
+    --dialogue "Papa!" --voice-style "sweet toddler giggle"
 
-# 3. 多模型方言适配器独立自测 (覆盖 Flux/Midjourney/NanoBanana/GPT-Image + Seedance/MiniMax H3/Kling/Veo/Wan)
+# 3. 多模型方言适配器独立自测 (对齐 2026 官方标准：FLUX/MJ v7/NanoBanana + Seedance 2.5/MiniMax H3/Kling 3.0/Veo 3.1/Wan 2.2)
 python3 skills/topic-ai-video-creative-engine/scripts/prompt_adapters.py
 
 # 3. 四轨音频混音与动态闪避配置器

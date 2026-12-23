@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-确定性分镜提示词编译器 v2.0 (Cinematic Prompt Compiler)
+确定性分镜提示词编译器 v2.1 (ZPD 三步卡片 + 2026 官方标准多模型适配器)
 
-架构升级:
-1. 统一消费 `UnifiedShotIR`（支持直接联动 `director_synthesizer.py` 生成 11 大系 120 流派 IR，
-   或通过 `--ir-json` 读取外部 JSON 分镜/解构文件，消除强耦合）。
-2. 内置规则驱动的异构模型路由器 (`auto_route_model`)：按镜头特征自动路由至
-   Seedance 2.5 / MiniMax H3 / Kling 3.0 / Veo 3.1 / Wan 2.2。
-3. 调用 `prompt_adapters.py` 输出三轨分离的干净结果：
-   - 生图首帧提示词 (Flux / Midjourney v7 / Nano Banana / GPT-Image)
-   - 视频提示词 (Seedance 2.5 / MiniMax H3 / Kling 3.0 / Veo 3.1 / Wan 2.2)
-   - 后期字幕与混音工程轨 (`ScriptAdapter`，绝不污染模型视觉提示词)
-
-用法:
-    python3 cinematic_prompt_compiler.py --director arcane --blend mielgo --subject "a young inventor" --action "adjusting brass goggles" --scene "rainy neon alley" --model auto --image-model flux
-    python3 cinematic_prompt_compiler.py --ir-json shots.json --model minimax_h3
+核心升级:
+1. 默认输出「ZPD 三步照抄卡片」（零黑话）：一句话看懂 → 第1步去生图 → 第2步去生视频 → 第3步避坑提醒；
+   专家 JSON 折叠在 `--json` 参数下，兼顾小白体验与工程自动化。
+2. 新增 `--preset`（6 大黄金场景预设，无需背 120 个流派 ID）。
+3. 支持 `--mode t2v|i2v|flf2v|r2v`、`--voice-style`、`--music-policy` 与 `--multi-shot`。
+4. 完整对接 `prompt_adapters.py v2.0`（FLUX / Midjourney v7 / Nano Banana / GPT-Image /
+   Seedance 2.5 / MiniMax H3 / Kling 3.0 / Veo 3.1 / Wan 2.2）。
 """
 
 import argparse
@@ -26,26 +20,40 @@ from typing import Any, Dict, List, Optional
 
 from prompt_adapters import (
     compile_image_prompt,
+    compile_multi_shot,
     compile_script_payload,
     compile_video_prompt,
     sanitize_visual_text,
 )
 
-# 可选联动 topic-director-cinematic-master 120 大流派合成器（无强依赖，缺失时平滑降级）
+# 可选联动 topic-director-cinematic-master 120 大流派合成器（离线时平滑降级）
 _SYNTHESIZER_DIR = Path(__file__).resolve().parents[2] / "topic-director-cinematic-master" / "scripts"
 if _SYNTHESIZER_DIR.exists() and str(_SYNTHESIZER_DIR) not in sys.path:
     sys.path.insert(0, str(_SYNTHESIZER_DIR))
 
 try:
-    from director_synthesizer import build_shot_ir
+    from director_synthesizer import PRESET_SCENES, build_shot_ir
 except ImportError:
+    PRESET_SCENES = {}
     build_shot_ir = None
 
 
+# 各模型中文友好名与一句人话定位（用于 ZPD 卡片解释）
+_MODEL_LABELS = {
+    "flux": "FLUX（自然语言写实强，别加 --ar 参数）",
+    "midjourney_v7": "Midjourney v7（氛围感与艺术风格最强）",
+    "nano_banana": "Gemini Image / Nano Banana（对话式精修与角色一致）",
+    "gpt_image": "GPT-Image（空间位置和文字排版理解准）",
+    "seedance_2.5": "ByteDance Seedance 2.5（多图引用 @Image1 + 运镜复刻最稳）",
+    "minimax_h3": "MiniMax H3 / 海螺 3.0（15s 全模态时间线 + 细腻微表情与物理）",
+    "kling_3.0": "Kling 3.0（物理动作扎实，原生支持最多 6 镜对话切镜）",
+    "veo_3.1": "Google Veo 3.1（画质与声音同步极强，支持时间戳多镜）",
+    "wan_2.2": "Alibaba Wan 2.2（开源本地可控，无声画面，需后期配音）",
+}
+
+
 def auto_route_model(ir: Dict[str, Any]) -> str:
-    """
-    规则驱动的异构视频模型智能路由器 (将 07_model_routing_and_anti_stiffness.md 规则代码化)
-    """
+    """规则驱动的异构视频模型智能路由器"""
     text = " ".join([
         str(ir.get("action", "")),
         str(ir.get("environment", "")),
@@ -56,7 +64,7 @@ def auto_route_model(ir: Dict[str, Any]) -> str:
     dialogue = (ir.get("dialogue") or "").strip()
     dur = int(ir.get("duration_sec", 5))
 
-    if refs or dur > 10 or any(k in text for k in ["武打", "对拆", "combat", "choreography", "multi-character"]):
+    if refs or dur > 15 or any(k in text for k in ["武打", "对拆", "combat", "choreography", "multi-character"]):
         return "seedance"
     if dialogue or any(k in text for k in ["blink", "micro-expression", "smile", "碰撞", "shatter", "对话"]):
         return "minimax"
@@ -83,7 +91,7 @@ class CinematicPromptCompiler:
         self.image_model = image_model
 
     def build_ir_from_args(self, shot_data: Dict[str, Any]) -> Dict[str, Any]:
-        """构建标准 UnifiedShotIR 字典（优先调用 120 流派合成器，离线降级为通用 IR）"""
+        """构建标准 UnifiedShotIR 字典（离线自动降级，绝不报错）"""
         if build_shot_ir is not None:
             ir_obj = build_shot_ir(
                 scene_desc=shot_data.get("environment", ""),
@@ -98,14 +106,18 @@ class CinematicPromptCompiler:
                 camera_movement=shot_data.get("camera_movement", ""),
                 duration_sec=int(shot_data.get("duration_sec", 5)),
                 reference_assets=shot_data.get("reference_assets", []),
+                mode=shot_data.get("mode", ""),
+                voice_style=shot_data.get("voice_style", ""),
+                music_policy=shot_data.get("music_policy", "none"),
             )
             ir = ir_obj.to_dict()
         else:
+            refs = shot_data.get("reference_assets", [])
             ir = {
                 "shot_id": shot_data.get("shot_id", "SHOT_01"),
                 "shot_size": shot_data.get("shot_size", "medium shot"),
                 "camera_angle": shot_data.get("camera_angle", "eye-level"),
-                "camera_movement": shot_data.get("camera_movement", "smooth tracking push-in"),
+                "camera_movement": shot_data.get("camera_movement", "steady tracking shot"),
                 "subject": shot_data.get("subject", "the protagonist"),
                 "action": shot_data.get("action", ""),
                 "environment": shot_data.get("environment", ""),
@@ -119,10 +131,12 @@ class CinematicPromptCompiler:
                 "duration_sec": int(shot_data.get("duration_sec", 5)),
                 "dialogue": shot_data.get("dialogue", ""),
                 "ambient_audio": shot_data.get("ambient_audio", "natural ambience"),
-                "reference_assets": shot_data.get("reference_assets", []),
+                "reference_assets": refs,
+                "mode": shot_data.get("mode") or ("r2v" if refs else "t2v"),
+                "voice_style": shot_data.get("voice_style", ""),
+                "music_policy": shot_data.get("music_policy", "none"),
+                "timeline_beats": [],
             }
-
-        # 保留用户自定义工程轨信息，但绝不混入视觉 Prompt
         ir["subtitle_fx"] = shot_data.get("subtitle_fx", "")
         ir["audio_mix_notes"] = shot_data.get("audio_mix_notes", "")
         return ir
@@ -139,26 +153,99 @@ class CinematicPromptCompiler:
         }
 
 
+def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
+    """渲染面向非技术创作者的 ZPD 三步照抄卡片"""
+    img = res["image_prompt"]
+    vid = res["video_prompt"]
+    eng = res["engineering_track"]
+    img_label = _MODEL_LABELS.get(img["model"], img["model"])
+    vid_label = _MODEL_LABELS.get(vid["model"], vid["model"])
+
+    lines = [
+        f"\n✨ 【{res['shot_id']} · 一句话看懂】",
+        f"   风格：{eng.get('director_style') or '通用电影风'}",
+        f"   生图推荐：{img_label}",
+        f"   视频推荐：{vid_label}",
+    ]
+    if preset_tip:
+        lines.append(f"   选型理由：{preset_tip}")
+
+    lines.extend([
+        "",
+        f"📝 第 1 步 · 先画定妆图 / 首帧（复制去 {img['model']}）",
+        "   " + img["prompt"],
+    ])
+    if img.get("negative_prompt"):
+        lines.append(f"   🚫 不想要的元素（填入负向词框）：{img['negative_prompt']}")
+
+    lines.extend([
+        "",
+        f"🎬 第 2 步 · 再生成视频（上传上一步的图片，复制去 {vid['model']}）",
+        *[f"   {ln}" for ln in vid["prompt"].splitlines()],
+    ])
+    if vid.get("negative_prompt"):
+        lines.append(f"   🚫 视频负向词：{vid['negative_prompt']}")
+
+    lines.extend([
+        "",
+        "💡 第 3 步 · 避坑与声音提醒",
+    ])
+    if vid["model"] == "wan_2.2":
+        p = vid["api_params"]
+        lines.append(
+            f"   - Wan 2.2 参数建议：分辨率 `{p['resolution']}`，帧数 `{p['frames']}`，步数 `{p['steps']}`，CFG `{p['cfg']}`（蒸馏加速版改 `1.0`）。"
+        )
+        lines.append("   - 本地 Wan 2.2 没有原生声音，有台词请出片后用配音/口型工具合成。")
+    if img["model"] == "flux":
+        lines.append("   - FLUX 参数建议：CFG `3.5–5.0`，步数 `28–30`，不要把 `--ar` 写进提示词里。")
+    if eng.get("music_policy", "none") == "none":
+        lines.append("   - 已关闭模型自带配乐：出片后在剪辑软件里统一铺 BGM，多镜头拼接更和谐。")
+    lines.append("   - 防变脸小窍门：连续生成超过 3~4 个镜头后，记得重新上传最开始的母版定妆图。")
+    lines.append("   - 需要查看底层参数/JSON？在命令末尾加上 `--json` 即可展开专家视图。\n")
+    return "\n".join(lines)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="确定性分镜提示词编译器 v2.0 (UnifiedShotIR -> 多模型适配器)")
+    parser = argparse.ArgumentParser(description="确定性分镜提示词编译器 v2.1 (ZPD 三步卡片 + 多模型官方适配器)")
+    parser.add_argument("--preset", help="新手快捷场景预设 (baby_daily / vertical_drama / modern_anime / cyber_action / wuxia_martial / product_ad)")
     parser.add_argument("--ir-json", help="直接读取 UnifiedShotIR JSON 文件路径（支持单对象或列表）")
-    parser.add_argument("--director", "-d", default="arcane", help="主导导演流派 (支持 11 大系 120 流派 ID 或别名)")
+    parser.add_argument("--director", "-d", default="arcane", help="主导导演流派 (ID 或别名)")
     parser.add_argument("--blend", "-b", default=None, help="辅助融合导演流派")
     parser.add_argument("--model", "-m", default="auto", help="视频目标模型 (auto / seedance / minimax / kling / veo / wan)")
     parser.add_argument("--image-model", "-i", default="flux", help="首帧生图目标模型 (flux / midjourney / nano_banana / gpt_image)")
+    parser.add_argument("--mode", choices=["t2v", "i2v", "flf2v", "r2v"], default="", help="生成模式（留空时有参考图自动选 r2v）")
     parser.add_argument("--subject", default="a curious toddler in soft knitwear", help="核心主体描述")
     parser.add_argument("--action", "-s", default="stacking wooden blocks carefully with a gentle blink", help="单一核心动作描述")
     parser.add_argument("--scene", default="warm sunlit living room with wooden toys on a soft rug", help="场景环境描述")
     parser.add_argument("--dialogue", default="", help="原生对白台词")
+    parser.add_argument("--voice-style", default="", help="音色与情绪 (如 warm gentle voice)")
+    parser.add_argument("--music-policy", choices=["none", "ambient_only", "cinematic_score"], default="none", help="音乐策略")
     parser.add_argument("--ref", action="append", default=[], help="多模态参考资产标记 (如 @Image 1)")
-    parser.add_argument("--json", action="store_true", help="以结构化 JSON 输出编译结果")
+    parser.add_argument("--multi-shot", action="store_true", help="将 JSON 分镜列表编译为原生多镜头提示词 (Kling 3.0 / Veo 3.1 / Seedance 2.5)")
+    parser.add_argument("--json", action="store_true", help="专家视图：以结构化 JSON 输出")
 
     args = parser.parse_args()
+
+    # 若指定新手预设，自动填充最佳实践组合
+    preset_tip = ""
+    director = args.director
+    blend = args.blend
+    video_model = args.model
+    image_model = args.image_model
+    if args.preset and args.preset in PRESET_SCENES:
+        p = PRESET_SCENES[args.preset]
+        director = p["archetype"]
+        blend = p["blend"]
+        if video_model == "auto":
+            video_model = p["recommended_video"]
+        image_model = p["recommended_image"]
+        preset_tip = p["why"]
+
     compiler = CinematicPromptCompiler(
-        primary_director=args.director,
-        blend_director=args.blend,
-        target_model=args.model,
-        image_model=args.image_model,
+        primary_director=director,
+        blend_director=blend,
+        target_model=video_model,
+        image_model=image_model,
     )
 
     if args.ir_json:
@@ -173,8 +260,21 @@ def main():
                 "environment": sanitize_visual_text(args.scene),
                 "dialogue": args.dialogue,
                 "reference_assets": args.ref,
+                "mode": args.mode,
+                "voice_style": args.voice_style,
+                "music_policy": args.music_policy,
             })
         ]
+
+    # 原生多镜头编排模式
+    if args.multi_shot:
+        ms_model = video_model if video_model != "auto" else "kling"
+        ms_res = compile_multi_shot(ir_list, ms_model)
+        if args.json:
+            print(json.dumps(ms_res, ensure_ascii=False, indent=2))
+        else:
+            print(f"\n🎬 【原生多镜头提示词 ({ms_res['model']})】\n{ms_res['prompt']}\n")
+        return
 
     results = [compiler.compile_shot(ir) for ir in ir_list]
 
@@ -182,18 +282,7 @@ def main():
         print(json.dumps(results if len(results) > 1 else results[0], ensure_ascii=False, indent=2))
     else:
         for res in results:
-            print(f"\n🎬 [{res['shot_id']}] 自动路由视频模型: {res['routed_video_model']}")
-            print("=" * 60)
-            print(f"🖼️  [生图首帧 Prompt ({res['image_prompt']['model']})]:\n{res['image_prompt']['prompt']}")
-            if res["image_prompt"].get("negative_prompt"):
-                print(f"🚫 [生图负向词]: {res['image_prompt']['negative_prompt']}")
-            print("-" * 60)
-            print(f"🎥 [视频生成 Prompt ({res['video_prompt']['model']})]:\n{res['video_prompt']['prompt']}")
-            if res["video_prompt"].get("negative_prompt"):
-                print(f"🚫 [视频负向词]: {res['video_prompt']['negative_prompt']}")
-            print("-" * 60)
-            print(f"🎚️  [后期工程轨 (不进入模型 Prompt)]: {json.dumps(res['engineering_track'], ensure_ascii=False)}")
-            print("=" * 60)
+            print(_render_zpd_card(res, preset_tip))
 
 
 if __name__ == "__main__":

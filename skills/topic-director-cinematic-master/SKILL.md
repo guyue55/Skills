@@ -9,7 +9,7 @@ description: "影视视听与导演级全流程创作大师工坊。深度融合
 > **全局导演认知降维系统 (Directorial Meta-Cognitive Engine)**：本技能将世界电影史上最具统治力的 11 大系 120 位世界级大师视听语言、分镜语法、动作力学与场面调度体系，转化为可执行的工程级创作工具。支持**单流派精准调用**与**双流派跨界融合 (Blend Mode)**，专门解决在短剧、漫剧、动画短片、网文小说、影视剧本、镜头分镜、打斗动作设计、场景调度与演员微表情中遇到的各类创作瓶颈，输出一针见血的导演级修改建议与工业级 AI 提示词（Prompt）。
 
 > [!IMPORTANT]
-> **与下游视频引擎的联动契约（Director → Adapter）**：本技能负责“导演大脑层”（选流派、定景别/机位/运镜与 `UnifiedShotIR`）。需要输出可直投 `Seedance` / `Kling` / `MiniMax` / `Veo` / `Wan` / `FLUX` 的最终提示词时，**必须衔接 `topic-ai-video-creative-engine` 的 `cinematic_prompt_compiler.py` 完成模型方言编译与分级风控软预警**；用户只给一句话需求时，由 AI 大脑先完成 `Analyze → Lock`（神韵分析、专属节拍、固定地标锁），再交由编译器确定性输出，绝不让用户手动填写技术字段。
+> **与下游视频引擎的联动契约（Director → Adapter）**：本技能负责“导演大脑层”（选流派、定景别/机位/运镜与 `UnifiedShotIR`）。需要输出可直投 `Seedance` / `Kling` / `MiniMax` / `Veo` / `Wan` / `FLUX` 的最终提示词时，**必须衔接 `topic-ai-video-creative-engine` 的 `cinematic_prompt_compiler.py` 完成模型方言编译与分级风控软预警**；**整个创作与优化流程都由 AI 大脑主导分析、思考和完善**（含 `Analyze → Lock → Compile → Critique`），Python 只做确定性编译与软预警，绝不让用户手动填写技术字段。
 
 ---
 

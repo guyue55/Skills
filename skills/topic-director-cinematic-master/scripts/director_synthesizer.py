@@ -18,6 +18,7 @@
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -177,8 +178,9 @@ def resolve_archetype(key: str) -> Dict[str, Any]:
         if target_id in ALL_DIRECTOR_ARCHETYPES:
             return ALL_DIRECTOR_ARCHETYPES[target_id]
 
-    # 1. 子串直匹配（仅限长度 >= 4 的非短词，防止 'art'/'red' 等短词误命中）
-    if len(norm_key) >= 4:
+    # 1. 子串直匹配（英文 >=4 字符防 'art'/'red' 误命中；中文 >=2 字允许匹配 '宫崎骏'/'徐克'/'诺兰' 等）
+    min_sub_len = 2 if re.search(r"[\u4e00-\u9fff]", norm_key) else 4
+    if len(norm_key) >= min_sub_len:
         for k, v in ALL_DIRECTOR_ARCHETYPES.items():
             if norm_key in k or k in norm_key or norm_key in v["name"].lower():
                 return v

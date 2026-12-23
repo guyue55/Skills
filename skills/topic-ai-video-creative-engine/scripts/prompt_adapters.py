@@ -654,11 +654,13 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         ctx = ", ".join(x for x in (env, lighting, optics, medium) if x)
         sound_tail = "SFX only, no music." if music_policy in ("none", "ambient_only") else "Include subtle cinematic score."
         if is_v45 and beats:
+            # 顶部一次锚定景别与主体，避免每拍重复且防止 subject 丢失
+            anchor = f"Scene: {shot_size}, {angle}. {subject}.\n" if subject else f"Scene: {shot_size}, {angle}.\n"
             seg_str = "\n".join(
-                f"[{_safe_int(b.get('start'), 0, 0, eff_dur):02d}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur):02d}s] {shot_size}. {sanitize_visual_text(b.get('action', action))}."
+                f"[{_safe_int(b.get('start'), 0, 0, eff_dur):02d}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur):02d}s] {sanitize_visual_text(b.get('action', action)).rstrip('.')}."
                 for b in beats
             )
-            prompt = f"{seg_str}\n{ctx}. Camera: {move}. {pacing_str}{dial_phrase} Sound: {ambient}. {sound_tail}"
+            prompt = f"{anchor}{seg_str}\n{ctx}. Camera: {move}. {pacing_str}{dial_phrase} Sound: {ambient}. {sound_tail}"
         else:
             prompt = (
                 f"[Shot 1 ({eff_dur}s): {shot_size}, {angle}] "
@@ -707,7 +709,8 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             for pat in _VEO_TEMPORAL_WORDS:
                 veo_action = re.sub(pat, "while", veo_action, flags=re.IGNORECASE)
             # 官方建议用冒号而非双引号，避免 Veo 把对白当字幕烧录到画面里
-            dial_part = f" {subject} says in a {voice_style}: {dialogue}." if dialogue else ""
+            dial_end = "" if dialogue[-1:] in ".!?。！？" else "."
+            dial_part = f" {subject} says in a {voice_style}: {dialogue}{dial_end}" if dialogue else ""
             cam_part = ", ".join(x for x in (shot_size, angle, move, optics) if x)
             style_part = ", ".join(x for x in (lighting, medium) if x)
             prompt = (

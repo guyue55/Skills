@@ -160,6 +160,31 @@ def check_moderation_risks(
     return warnings
 
 
+def _auto_scaffold_fast_beats(duration_sec: int, action: str) -> List[Dict[str, Any]]:
+    """当用户仅给出快节奏一句话需求且未拆节拍时，自动按 ~2s 一拍生成动作推进骨架（防慢动作凑时长）"""
+    phases = [
+        f"explosive launch and initial engagement: {action}" if action else "explosive launch and initial high-speed clash",
+        "rapid consecutive exchange with sharp dodges, strikes, and flying sparks",
+        "high-momentum counter-maneuver breaking the opponent's guard",
+        "heavy escalating impact shaking surrounding dust and debris",
+        "dynamic aerial or lateral reposition with immediate follow-up strike",
+        "decisive finishing clash driving an explosive shockwave into a sharp hold",
+    ]
+    step = 2
+    beats: List[Dict[str, Any]] = []
+    t = 0
+    idx = 0
+    while t < duration_sec:
+        end = min(duration_sec, t + step)
+        if duration_sec - end == 1:  # 避免末尾出现孤立 1s 碎拍
+            end = duration_sec
+        phase = phases[-1] if end == duration_sec else phases[min(idx, len(phases) - 2)]
+        beats.append({"start": t, "end": end, "action": phase})
+        t = end
+        idx += 1
+    return beats
+
+
 def _continuity_clause(ir: Dict[str, Any]) -> str:
     """将可选连贯性字段（尾帧接力、180°轴线站位、视线匹配、光影色温锁）编译为可执行英文指令"""
     parts: List[str] = []
@@ -507,6 +532,18 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     pacing_str = _pacing_clause(pacing)
     cont_str = _continuity_clause(ir)
     has_clock = bool(sanitize_visual_text(ir.get("continuity_lock") or ""))
+    auto_locked = False
+    raw_beats = ir.get("timeline_beats")
+    beats: List[Dict[str, Any]] = [b for b in raw_beats if isinstance(b, dict)] if isinstance(raw_beats, list) else []
+    beats_auto_generated = False
+    if pacing == "fast" and dur >= 8 and not beats:
+        beats = _auto_scaffold_fast_beats(dur, action)
+        beats_auto_generated = True
+    if not has_clock and re.search(r"\b(whip[- ]?pan|rapid\s+orbit|360[- ]?degree|fast\s+pan)\b", f"{raw_move} {action}", flags=re.IGNORECASE):
+        auto_lock_text = "Continuity lock: fixed background architecture, landmarks, and lighting remain unchanged throughout."
+        cont_str = f"{cont_str} {auto_lock_text}".strip()
+        has_clock = True
+        auto_locked = True
     if cont_str:
         pacing_str = f"{cont_str} {pacing_str}"
     dialogue = _escape_dialogue(ir.get("dialogue") or "")
@@ -516,8 +553,11 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     refs: List[str] = [str(r) for r in raw_refs if r] if isinstance(raw_refs, list) else []
     mode = (ir.get("mode") or ("r2v" if refs else "t2v")).lower().strip()
     music_policy = ir.get("music_policy", "none")
-    raw_beats = ir.get("timeline_beats")
-    beats: List[Dict[str, Any]] = [b for b in raw_beats if isinstance(b, dict)] if isinstance(raw_beats, list) else []
+    auto_meta: Dict[str, Any] = {}
+    if beats_auto_generated:
+        auto_meta["beats_auto_generated"] = True
+    if auto_locked:
+        auto_meta["continuity_auto_locked"] = True
 
     # 1. ByteDance Seedance 2.0 (15s) / 2.5 (30s) / 2.6 (保守 30s，小写 @image1/@video1 角色声明 + Lip sync)
     if "seedance" in m:
@@ -595,6 +635,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 **dur_info,
                 "aspect_ratio": ar,
                 "references": refs,
+                **auto_meta,
                 **({"preflight_warnings": preflight} if preflight else {}),
             },
         }
@@ -638,6 +679,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 **dur_info,
                 "aspect_ratio": ar,
                 "references": refs,
+                **auto_meta,
                 **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock, "minimax_h3"),
             },
         }
@@ -678,6 +720,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "pacing": pacing,
                 **dur_info,
                 "aspect_ratio": ar,
+                **auto_meta,
                 **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock, kling_id),
             },
         }
@@ -727,6 +770,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "pacing": pacing,
                 **dur_info,
                 "aspect_ratio": ar,
+                **auto_meta,
                 **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing, has_clock, veo_id),
             },
         }
@@ -757,6 +801,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "aspect_ratio": ar,
                 "resolution": "1080p",
                 "references": refs,
+                **auto_meta,
                 **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock, "wan_2.7"),
             },
         }
@@ -811,6 +856,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "lightx2v_lora_note": "若使用加速 LoRA (4-8步)，CFG 设为 1.0，此时 negative_prompt 不生效",
             "audio_note": "Wan 2.2 本地版为无声视觉模型，若有对白请后期用口型/配音工具合成",
             "recommended_pipeline": "FLUX_to_Wan_I2V",
+            **auto_meta,
             **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing, has_clock, "wan_2.2"),
         },
     }
@@ -965,7 +1011,18 @@ def run_adapter_tests() -> bool:
     pw = sd_beats["api_params"].get("preflight_warnings", [])
     assert any("IMAX" in w for w in pw), f"expected IMAX warning, got {pw}"
     assert any("节奏预警" in w for w in pw), f"expected pacing warning, got {pw}"
-    assert any("一致性预警" in w for w in pw), f"expected continuity warning, got {pw}"
+    # 9b. 一句话快节奏+甩镜未手写 beats / continuity_lock 时，适配器自动补齐拆拍与背景锁定
+    auto_fast = compile_video_prompt({
+        **sample_ir,
+        "duration_sec": 10,
+        "pacing": "fast",
+        "camera_movement": "aggressive whip-pan tracking shot",
+        "timeline_beats": [],
+    }, "seedance_2.5")
+    assert auto_fast["api_params"].get("beats_auto_generated") is True
+    assert auto_fast["api_params"].get("continuity_auto_locked") is True
+    assert "0-2s:" in auto_fast["prompt"] and "fixed background architecture" in auto_fast["prompt"]
+    assert not any("节奏预警" in w or "一致性预警" in w for w in auto_fast["api_params"].get("preflight_warnings", []))
     # 10. 传入 continuity_lock 后一致性预警应消除，且 seedance_2.6 beats 无双句号并保留对白
     sd26_locked = compile_video_prompt({
         **sample_ir,

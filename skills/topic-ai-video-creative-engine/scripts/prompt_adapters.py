@@ -24,6 +24,28 @@ AI 生图提示词、AI 视频提示词（含单镜与多镜时间戳）以及�
 import re
 from typing import Any, Dict, List
 
+# 2026 官方单次生成最长时长上限 (秒)
+MODEL_MAX_DURATION_SEC: Dict[str, int] = {
+    "seedance_2.0": 15,
+    "seedance_2.5": 30,
+    "kling_3.0": 15,
+    "minimax_h3": 15,
+    "veo_3.1": 8,
+    "wan_2.2": 8,
+}
+
+
+def _apply_duration_limit(requested_dur: int, model_key: str) -> Dict[str, Any]:
+    """按官方上限钳制单次时长，并返回是否超限及用户可读提醒"""
+    cap = MODEL_MAX_DURATION_SEC.get(model_key, 15)
+    effective = max(1, min(requested_dur, cap))
+    warning = (
+        f"你要求的 {requested_dur}s 超过 {model_key} 单次上限 {cap}s，已按 {cap}s 配置（建议拆成多镜拼接，或长镜改用 Seedance 2.5 最高 30s）。"
+        if requested_dur > cap else ""
+    )
+    return {"duration_sec": effective, "requested_duration_sec": requested_dur, "max_duration_sec": cap, "duration_warning": warning}
+
+
 # 现代模型普遍排斥的劣化废词（Buzzwords）与工程混音参数正则
 _BUZZWORD_PATTERNS = [
     r"\b8k\b", r"\b4k master\b", r"\bmasterpiece\b", r"\bmasterwork\b",
@@ -220,8 +242,9 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
         return {"model": "gpt_image", "prompt": _strip_mj_flags(prompt), "api_params": {"aspect_ratio": ar}}
 
     # 默认: FLUX (官方推荐完整自然语言句，严禁 --ar，[dev] CFG 3.5-5.0 / steps 28-30)
+    angle_phrase = angle if "angle" in angle.lower() else f"{angle} angle"
     prompt = _strip_mj_flags(
-        f"A {shot_size} from {angle} angle depicting {subject}, {action}. "
+        f"A {shot_size} from {angle_phrase} depicting {subject}, {action}. "
         f"Set in {env}, illuminated by {lighting}. "
         f"Captured with {optics} in {medium}."
     )
@@ -262,8 +285,11 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     raw_beats = ir.get("timeline_beats")
     beats: List[Dict[str, Any]] = [b for b in raw_beats if isinstance(b, dict)] if isinstance(raw_beats, list) else []
 
-    # 1. ByteDance Seedance 2.0 / 2.5
+    # 1. ByteDance Seedance 2.0 (15s 上限) / 2.5 (30s 上限)
     if "seedance" in m:
+        is_v20 = any(tag in m for tag in ("2.0", "2_0", "v2")) and "2.5" not in m and "2_5" not in m
+        model_id = "seedance_2.0" if is_v20 else "seedance_2.5"
+        dur_info = _apply_duration_limit(dur, model_id)
         img_refs = [r for r in refs if "@Image" in r]
         vid_refs = [r for r in refs if "@Video" in r]
         ref_lines = []
@@ -274,7 +300,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         if vid_refs:
             ref_lines.append(f"Follow the camera movement style in {vid_refs[0]}.")
         subj_label = "Subject 1" if img_refs else subject
-        dial_phrase = f' Subject says in {voice_style}: {{"{dialogue}"}}.' if dialogue else ""
+        dial_phrase = f' Subject says in a {voice_style}: {{"{dialogue}"}}.' if dialogue else ""
 
         if beats:
             shot_text = " ".join(
@@ -293,28 +319,30 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             f"Audio: {ambient}. {_music_clause(music_policy, 'seedance')}"
         )
         return {
-            "model": "seedance_2.5",
+            "model": model_id,
             "prompt": _strip_mj_flags(prompt),
-            "api_params": {"mode": mode, "duration_sec": min(dur, 30), "aspect_ratio": ar, "references": refs},
+            "api_params": {"mode": mode, **dur_info, "aspect_ratio": ar, "references": refs},
         }
 
-    # 2. MiniMax H3 (Hailuo 3.0) 官方全模态时间线结构
+    # 2. MiniMax H3 (Hailuo 3.0，单次 4–15s) 官方全模态时间线结构
     if "minimax" in m or "hailuo" in m or "h3" in m:
+        dur_info = _apply_duration_limit(dur, "minimax_h3")
+        eff_dur = dur_info["duration_sec"]
         ref_setup = (
             f"{', '.join(refs)} defines the subject identity and proportions. Preserve appearance throughout.\n"
             if refs else ""
         )
         if beats:
             timeline_str = " ".join(
-                f"[{b.get('start', 0)}–{b.get('end', dur)}s] {sanitize_visual_text(b.get('action', ''))}."
+                f"[{_safe_int(b.get('start'), 0, 0, eff_dur)}–{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s] {sanitize_visual_text(b.get('action', ''))}."
                 for b in beats
             )
         else:
-            mid = max(1, dur // 2)
+            mid = max(1, eff_dur // 2)
             dial_seg = f' Character looks naturally and says clearly: "{dialogue}".' if dialogue else ""
             timeline_str = (
                 f"[0–{mid}s] {subject} establishes posture and initiates movement: {action}. "
-                f"[{mid}–{dur}s] Action completes with realistic physical weight and natural micro-expression.{dial_seg}"
+                f"[{mid}–{eff_dur}s] Action completes with realistic physical weight and natural micro-expression.{dial_seg}"
             )
         prompt = (
             f"{ref_setup}"
@@ -326,15 +354,17 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         return {
             "model": "minimax_h3",
             "prompt": _strip_mj_flags(prompt),
-            "api_params": {"mode": mode, "duration_sec": min(dur, 15), "aspect_ratio": ar, "references": refs},
+            "api_params": {"mode": mode, **dur_info, "aspect_ratio": ar, "references": refs},
         }
 
-    # 3. Kling 3.0 (支持原生多镜提示 + 音色指导 + 独立负向词)
+    # 3. Kling 3.0 (单次最长 15s，支持最多 6 镜原生多镜 + 音色 + 独立负向词)
     if "kling" in m:
+        dur_info = _apply_duration_limit(dur, "kling_3.0")
+        eff_dur = dur_info["duration_sec"]
         speaker = f"@{ir.get('speaker_tag', 'Lead')}"
         dial_phrase = f' {speaker} says in a {voice_style}: "{dialogue}"' if dialogue else ""
         prompt = (
-            f"[Shot 1 ({min(dur, 15)}s): {shot_size}, {angle}] "
+            f"[Shot 1 ({eff_dur}s): {shot_size}, {angle}] "
             f"{subject}, {action}. "
             f"{env}, {lighting}, {optics}, {medium}. "
             f"Camera movement: {move} (kept independent from complex body physics).{dial_phrase} "
@@ -344,11 +374,12 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "model": "kling_3.0",
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
-            "api_params": {"mode": mode, "duration_sec": min(dur, 15), "aspect_ratio": ar},
+            "api_params": {"mode": mode, **dur_info, "aspect_ratio": ar},
         }
 
-    # 4. Google Veo 3.1 (五段式 + Audio/SFX 分离 + 时间戳多镜 + flf2v 首尾帧)
+    # 4. Google Veo 3.1 (单次最长 8s，五段式 + Audio/SFX + 时间戳多镜 + flf2v 首尾帧)
     if "veo" in m:
+        dur_info = _apply_duration_limit(dur, "veo_3.1")
         if mode == "flf2v":
             dial_phrase = f' Audio: The character speaks, "{dialogue}".' if dialogue else f" Audio: {ambient}."
             prompt = (
@@ -381,10 +412,11 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "model": "veo_3.1",
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
-            "api_params": {"mode": mode, "duration_sec": min(dur, 8), "aspect_ratio": ar},
+            "api_params": {"mode": mode, **dur_info, "aspect_ratio": ar},
         }
 
-    # 5. Alibaba Wan 2.2 (开源静音视觉模型：I2V 不重复外观、CFG=3.5、16 倍数分辨率、4n+1 帧)
+    # 5. Alibaba Wan 2.2 (开源静音视觉模型：单次约 5–8s、I2V 不重复外观、CFG=3.5、16 倍数分辨率、4n+1 帧)
+    dur_info = _apply_duration_limit(dur, "wan_2.2")
     lip_cue = " Opens mouth naturally with subtle lip movements as if speaking." if dialogue else ""
     if mode == "i2v":
         core_act = f"{action}." if action else "Subtle natural motion and breathing."
@@ -395,13 +427,14 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         prompt = f"{lead}.{lip_cue} {style_tail}. Camera movement: {move}."
 
     safe_res = _wan_safe_resolution(ar)
-    safe_frames = _wan_safe_frames(dur)
+    safe_frames = _wan_safe_frames(dur_info["duration_sec"])
     return {
         "model": "wan_2.2",
         "prompt": _strip_mj_flags(prompt),
         "negative_prompt": neg,
         "api_params": {
             "mode": mode,
+            **dur_info,
             "resolution": safe_res,
             "frames": safe_frames,
             "steps": 28,

@@ -44,11 +44,12 @@ _MODEL_LABELS = {
     "midjourney_v7": "Midjourney v7（氛围感与艺术风格最强）",
     "nano_banana": "Gemini Image / Nano Banana（对话式精修与角色一致）",
     "gpt_image": "GPT-Image（空间位置和文字排版理解准）",
-    "seedance_2.5": "ByteDance Seedance 2.5（多图引用 @Image1 + 运镜复刻最稳）",
-    "minimax_h3": "MiniMax H3 / 海螺 3.0（15s 全模态时间线 + 细腻微表情与物理）",
-    "kling_3.0": "Kling 3.0（物理动作扎实，原生支持最多 6 镜对话切镜）",
-    "veo_3.1": "Google Veo 3.1（画质与声音同步极强，支持时间戳多镜）",
-    "wan_2.2": "Alibaba Wan 2.2（开源本地可控，无声画面，需后期配音）",
+    "seedance_2.0": "ByteDance Seedance 2.0（单次最长 15s，多图引用 @Image1 最稳）",
+    "seedance_2.5": "ByteDance Seedance 2.5（单次最长 30s，多图引用 @Image1 + 长镜最稳）",
+    "minimax_h3": "MiniMax H3 / 海螺 3.0（单次 4–15s 全模态时间线 + 细腻微表情与物理）",
+    "kling_3.0": "Kling 3.0（单次最长 15s，物理动作扎实，原生支持最多 6 镜切镜）",
+    "veo_3.1": "Google Veo 3.1（单次最长 8s，画质与声音同步极强，支持时间戳多镜）",
+    "wan_2.2": "Alibaba Wan 2.2（单次约 5–8s，开源本地可控，无声画面，需后期配音）",
 }
 
 
@@ -220,10 +221,13 @@ def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
 
     lines = [
         f"\n✨ 【{res['shot_id']} · 一句话看懂】",
-        f"   风格：{eng.get('director_style') or '通用电影风'}",
+        f"   风格：{eng.get('director_style') or '自定义风格'}",
         f"   生图推荐：{img_label}",
         f"   视频推荐：{vid_label}",
     ]
+    vparams = vid.get("api_params", {})
+    if vparams.get("duration_sec") and vparams.get("max_duration_sec"):
+        lines.append(f"   本次时长：{vparams['duration_sec']}s（该模型单次上限 {vparams['max_duration_sec']}s）")
     if preset_tip:
         lines.append(f"   选型理由：{preset_tip}")
 
@@ -247,6 +251,8 @@ def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
         "",
         "💡 第 3 步 · 避坑与声音提醒",
     ])
+    if vparams.get("duration_warning"):
+        lines.append(f"   - ⚠️ 时长提醒：{vparams['duration_warning']}")
     if vid["model"] == "wan_2.2":
         p = vid["api_params"]
         lines.append(

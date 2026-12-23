@@ -42,7 +42,7 @@ description: "全流程 AI 视频与短剧/漫剧工业级创作中枢，涵盖�
 ├────┼─────────────────────────────┼────────────────────────────────────────────────────┤
 │ S6 │ 确定性分镜提示词编译        │ 七段式自包含公式 + 动态字幕特效 + 旁白对位 + 脱敏  │
 ├────┼─────────────────────────────┼────────────────────────────────────────────────────┤
-│ S7 │ 异构模型路由与生片执行      │ Kling 3.0 / Seedance 2.5 / MiniMax H3 / Veo 3.1 / Wan 2.2 智能分发│
+│ S7 │ 异构模型路由与生片执行      │ Kling 3.0 / Seedance 2.5·2.6 / MiniMax H3 / Veo 3.1 / Wan 2.2 智能分发│
 ├────┼─────────────────────────────┼────────────────────────────────────────────────────┤
 │ S8 │ 声画对齐、动态闪避四轨混音  │ TTS/旁白气口对齐 + 侧链闪避 (-10dB) + EBU R128     │
 ├────┼─────────────────────────────┼────────────────────────────────────────────────────┤
@@ -59,7 +59,7 @@ description: "全流程 AI 视频与短剧/漫剧工业级创作中枢，涵盖�
 > [!IMPORTANT]
 > 使用本技能时，必须严格区分 **AI 大脑** 与 **Python 编译器** 的边界：
 > 1. **创意、审美、路由判断、中译英必须由 AI 完成**：AI 负责理解用户故事、按 ZPD（最近发展区）给新手 2~3 个大白话选项、动态拆解任意镜数、选定最匹配的导演流派与生成模式（`t2v` / `i2v` / `flf2v` / `r2v`）、撰写地道英文视觉与微表情/对白描述，并组装为 `UnifiedShotIR` JSON。
-> 2. **Python 脚本负责零失误校验与方言编译**：`cinematic_prompt_compiler.py` 会先执行 `validate_ir()` 确定性校验（发现缺失字段、劣化废词或模式冲突时返回结构化错误，由 AI 修正后重试）；校验通过后调用 `prompt_adapters.py` 编译为 2026 官方标准语法（FLUX / Midjourney v7 / Nano Banana / GPT-Image / Seedance 2.5 / MiniMax H3 / Kling 3.0 / Veo 3.1 / Wan 2.2）并默认输出 **ZPD 三步照抄卡片**。
+> 2. **Python 脚本负责零失误校验与方言编译**：`cinematic_prompt_compiler.py` 会先执行 `validate_ir()` 确定性校验（发现缺失字段、劣化废词或模式冲突时返回结构化错误，由 AI 修正后重试）；校验通过后调用 `prompt_adapters.py` 编译为 2026 官方标准语法（FLUX / Midjourney v7 / Nano Banana / GPT-Image / Seedance 2.0·2.5·2.6 / MiniMax H3 / Kling 3.0 / Veo 3.1 / Wan 2.2）并默认输出 **ZPD 三步照抄卡片**。
 > 3. **避免僵硬关键词路由**：`--model auto` 仅作为兜底默认值；复杂场景应由 AI 结合剧情与参考图资产主动指定 `--model`。
 > 4. **动态联网保鲜门禁 (Freshness Policy)**：当用户提到 **“最新模型”**、**不在已收录列表中的模型/版本号**（如未来新发布的 `Seedance 3.x` / `Kling 4.x` / `MiniMax H4` / `Veo 4`），或涉及可能变化的**时长上限、API 参数、参考图数量、官方语法**时，**严禁凭记忆猜或硬套旧版规则**——AI 必须**主动联网检索官方资料并二次核验来源**，查完先按最新规范交付，并在合适时提醒用户更新至 `prompt_adapters.py`（若适配器返回 `freshness_required: true`，视为强制联网信号）。
 
@@ -140,7 +140,7 @@ python3 skills/topic-ai-video-creative-engine/scripts/cinematic_prompt_compiler.
     --action "giggling while stacking blue blocks" --scene "warm sunlit nursery" \
     --dialogue "Papa!" --voice-style "sweet toddler giggle"
 
-# 3. 多模型方言适配器独立自测 (对齐 2026 官方标准：FLUX/MJ v7/NanoBanana + Seedance 2.5/MiniMax H3/Kling 3.0/Veo 3.1/Wan 2.2)
+# 3. 多模型方言适配器独立自测 (对齐 2026 官方标准：FLUX/MJ v7/NanoBanana + Seedance 2.0·2.5·2.6/MiniMax H3/Kling 3.0/Veo 3.1/Wan 2.2)
 python3 skills/topic-ai-video-creative-engine/scripts/prompt_adapters.py
 
 # 4. 四轨音频混音与动态闪避配置器

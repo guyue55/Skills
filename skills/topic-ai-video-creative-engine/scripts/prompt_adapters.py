@@ -46,7 +46,7 @@ def estimate_optimal_duration(ir: Dict[str, Any]) -> int:
     raw_beats = ir.get("timeline_beats")
     if isinstance(raw_beats, list):
         ends = [
-            _safe_int(b.get("end"), 0, 0, 30)
+            _safe_int(b.get("end"), 0, 0, 45)
             for b in raw_beats if isinstance(b, dict)
         ]
         if ends and max(ends) > 0:
@@ -309,7 +309,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     """
     m = model.lower().strip()
     # 检测未收录的未来大版本（如 kling_4.0 / veo_4 / minimax_h4 / seedance_3 / sora_3），强制触发联网保鲜提醒
-    known_future_miss = bool(re.search(r"(seedance[_ ]?[3-9]|kling[_ ]?[4-9]|veo[_ ]?[4-9]|h[4-9]|wan[_ ]?[3-9]|sora)", m))
+    known_future_miss = bool(re.search(r"(seedance[_ ]?[3-9]|kling[_ ]?[4-9]|veo[_ ]?[4-9]|(?:minimax|hailuo)[_ ]?h[4-9]|\bh[4-9]\b|wan[_ ]?[3-9]|sora)", m))
     if known_future_miss:
         shot_size = sanitize_visual_text(ir.get("shot_size", "medium shot"))
         angle = sanitize_visual_text(ir.get("camera_angle", "eye-level"))

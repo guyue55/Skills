@@ -19,7 +19,7 @@ description: "全流程 AI 视频与短剧/漫剧工业级创作中枢，涵盖�
 > 6. **动态字幕与真人旁白三位一体**：招式字幕必须具备三阶段动效力学（入场 ➔ 停留呼吸 ➔ 招式消散），真人旁白与台词执行四轨动态闪避。
 > 7. **参数全面脱敏**：严禁使用 `f/2.8` 等工程参数，必须转化为物理画面感知语言。
 > 8. **四轨混音合规**：全片音频必须通过侧链闪避与 EBU R128 (-16.0 LUFS) 响度标准化。
-> 9. **强制双技能联动（Director → Adapter Mandate）**：任何镜头/成片生成请求，**必须先经由 `topic-director-cinematic-master`（`director_synthesizer.py` 或 `cinematic_prompt_compiler.py`）注入导演流派、运镜语言、节奏骨架与背景锁定，严禁跳过导演层直接裸调 `prompt_adapters.py`**；且自动拆拍、背景锁定与 `strict` 档 IP 原创等价转译应由 AI + 导演/适配器自动代劳，禁止把参数工程负担甩给用户。
+> 9. **强制双技能联动（Director → Adapter Mandate）**：任何镜头/成片生成请求，**必须先经由 `topic-director-cinematic-master`（`director_synthesizer.py` 或 `cinematic_prompt_compiler.py`）注入导演流派与视听语言，严禁跳过导演层直接裸调 `prompt_adapters.py`**；且节拍拆解、背景地标锁与 `strict` 档 IP 原创等价转译一律由 **AI 大脑** 思考补齐，Python 适配器仅做确定性编译与客观软预警，禁止把参数工程负担甩给用户。
 
 ---
 

@@ -314,6 +314,18 @@ def _shorten_for_midjourney(text: str, max_words: int = 75) -> str:
     return ", ".join(kept)
 
 
+def _normalize_veo_negative(neg: str) -> str:
+    """对齐 Google Veo 官方规范：移除 'no / don't / without' 指令词，输出纯逗号分隔名词列表"""
+    if not neg:
+        return ""
+    items = []
+    for raw in neg.split(","):
+        cleaned = re.sub(r"^\s*(?:no|do\s+not\s+show|don't\s+show|do\s+not|don't|without|avoid)\s+", "", raw.strip(), flags=re.IGNORECASE).strip()
+        if cleaned:
+            items.append(cleaned)
+    return ", ".join(items)
+
+
 def _music_clause(music_policy: str, label: str = "no_music") -> str:
     """按音乐策略输出官方推荐的显式约束语（未知值安全回退至无配乐）"""
     p = (music_policy or "none").lower().strip()
@@ -595,6 +607,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 **dur_info,
                 "aspect_ratio": ar,
                 "references": refs,
+                "negative_prompt_mode": "positive_inversion_or_constraints",
                 **({"preflight_warnings": preflight} if preflight else {}),
             },
         }
@@ -638,6 +651,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 **dur_info,
                 "aspect_ratio": ar,
                 "references": refs,
+                "negative_prompt_mode": "positive_inversion_only",
                 **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock, "minimax_h3"),
             },
         }
@@ -721,7 +735,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         return {
             "model": veo_id,
             "prompt": _strip_mj_flags(prompt),
-            "negative_prompt": neg,
+            "negative_prompt": _normalize_veo_negative(neg),
             "api_params": {
                 "mode": mode,
                 "pacing": pacing,
@@ -749,7 +763,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         return {
             "model": "wan_2.7",
             "prompt": _strip_mj_flags(prompt),
-            "negative_prompt": neg,
+            "negative_prompt": neg[:500],
             "api_params": {
                 "mode": mode,
                 "pacing": pacing,
@@ -799,7 +813,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     return {
         "model": "wan_2.2",
         "prompt": _strip_mj_flags(prompt),
-        "negative_prompt": neg,
+        "negative_prompt": neg[:500],
         "api_params": {
             "mode": mode,
             "pacing": pacing,
@@ -1003,7 +1017,15 @@ def run_adapter_tests() -> bool:
     assert not check_moderation_risks("IMAX blood splatter lightsaber", model_key="wan_2.2")
     assert any("一致性预警" in w for w in check_moderation_risks("whip-pan shot", model_key="wan_2.2"))
 
-    print("✅ [prompt_adapters v2.0] 全部 12 项 2026 官方标准单元测试通过！")
+    # 13. 官方负向词差异化规范：Veo 剥离 no/don't、Wan 截断 500 字符、Seedance/MiniMax 标注无独立负向框
+    veo_neg = compile_video_prompt({**sample_ir, "negative_constraints": "no walls, don't show text, avoid blur"}, "veo_3.1")
+    assert veo_neg["negative_prompt"] == "walls, text, blur", f"got {veo_neg['negative_prompt']}"
+    wan_long = compile_video_prompt({**sample_ir, "negative_constraints": "x" * 700}, "wan_2.7")
+    assert len(wan_long["negative_prompt"]) == 500
+    assert sd_beats["api_params"].get("negative_prompt_mode") == "positive_inversion_or_constraints"
+    assert mm_res["api_params"].get("negative_prompt_mode") == "positive_inversion_only"
+
+    print("✅ [prompt_adapters v2.0] 全部 13 项 2026 官方标准单元测试通过！")
     return True
 
 

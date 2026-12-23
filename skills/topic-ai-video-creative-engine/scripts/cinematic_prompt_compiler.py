@@ -258,6 +258,8 @@ def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
     ])
     if vid.get("negative_prompt"):
         lines.append(f"   🚫 视频负向词：{vid['negative_prompt']}")
+    elif vid.get("api_params", {}).get("negative_prompt_mode") in ("positive_inversion_or_constraints", "positive_inversion_only"):
+        lines.append("   ℹ️ 该模型无独立负向词框：避免在正向里写物体级 'no xxx'（粉红大象效应），请用正向轮廓描写替代；技术禁忌（文字/水印/抖动）可精简放末尾。")
 
     lines.extend([
         "",

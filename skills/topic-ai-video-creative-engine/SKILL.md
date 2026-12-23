@@ -65,7 +65,7 @@ description: "全流程 AI 视频与短剧/漫剧工业级创作中枢，涵盖�
 > 4. **动态联网保鲜门禁 (Freshness Policy)**：当用户提到 **“最新模型”**、**不在已收录列表中的模型/版本号**（如未来新发布的 `Seedance 3.x` / `Kling 4.x` / `MiniMax H4` / `Veo 4`），或涉及可能变化的**时长上限、API 参数、参考图数量、官方语法**时，**严禁凭记忆猜或硬套旧版规则**——AI 必须**主动联网检索官方资料并二次核验来源**，查完先按最新规范交付，并在合适时提醒用户更新至 `prompt_adapters.py`（若适配器返回 `freshness_required: true`，视为强制联网信号）。
 > 5. **AI 大脑 4 步前置思考链路（Analyze → Lock → Compile → Critique）**：严禁跳过分析直接套模板，也严禁在 Python 里堆砌硬编码剧情 `if/else`——
 >    - **Analyze（意图与神韵分析）**：先把用户大白话拆清 ① 角色身形/材质/核心战斗或表演方式（例如灵动无翅人形 vs 远程脉冲火力，而非乱加硬翅膀/石像感）、② 体量比例与变形过程（如由常人急速膨胀及比例参照物）、③ 节奏密度需求、④ **输出端视觉指纹风险**（不只看字面敏感词，还要判断配色+轮廓+场景组合是否撞车受保护 IP）。
->    - **Lock（创意锁定）**：由 AI 现场原创专属 `timeline_beats`（快节奏动作每 1.5–2s 一拍）、具体左右固定地标 `continuity_lock`（防甩镜丢背景），并在 `strict` 模型上做高保真原创视觉转译。
+>    - **Lock（创意锁定）**：由 AI 现场原创专属 `timeline_beats`（快节奏动作每 1.5–2s 一拍）、具体左右固定地标 `continuity_lock`（防甩镜丢背景），按负向通道差异定制防翻车约束（Kling/Veo/Wan/MJ 写 3–5 项场景化动态 `negative_constraints`；Seedance/MiniMax H3 无独立负向框，须用 **Positive Inversion 正向轮廓反转** 避免粉红大象效应，仅在末尾保留极简技术 `Constraints:`），并在 `strict` 模型上做高保真原创视觉转译。
 >    - **Compile（确定性编译）**：组装 `UnifiedShotIR` 经 `cinematic_prompt_compiler.py --ir-json` 编译；若返回 `preflight_warnings`，由 AI 思考重写 IR，**禁止甩锅给用户手填技术参数**。
 >    - **Critique（复盘验收）**：成片/抽帧后对照 Analyze 阶段的“神韵清单”逐项核验。
 

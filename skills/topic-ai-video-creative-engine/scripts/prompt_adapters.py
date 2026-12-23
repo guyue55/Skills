@@ -248,10 +248,19 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
     refs: List[str] = [str(r) for r in raw_refs if r] if isinstance(raw_refs, list) else []
 
     if "midjourney" in m or m == "mj" or m.startswith(("mj_", "mj-")):
-        # 默认使用 2026-12 主流 Midjourney V8.2（原生 2K HD），仅显式 v7 时兼容 V7
+        # V8.2 为「字面执行者」，需显式写全镜头角度、光线、媒介（避免过于平淡）；V7 保持短句兼容
         mj_ver = "7" if re.search(r"(?:^|[_\-\s])v?7(?:$|[_\-\s\.])", m) else "8.2"
-        parts = [p for p in (shot_size, angle, medium, subject, action, env, lighting, optics) if p]
-        core = _shorten_for_midjourney(", ".join(parts))
+        if mj_ver == "8.2":
+            core = (
+                f"A {shot_size} from {angle} angle, {medium}. "
+                f"{subject} {action}. Set in {env}. "
+                f"Lighting: {lighting}. Optics: {optics}."
+            )
+            tip = "V8.2 为字面执行模式（原生 2K HD），请务必保留明确的光线、角度和媒介描述"
+        else:
+            parts = [p for p in (shot_size, angle, medium, subject, action, env, lighting, optics) if p]
+            core = _shorten_for_midjourney(", ".join(parts))
+            tip = "V7 兼容模式，可配合 --sref / --cref 锁风格与角色"
         no_clause = f" --no {neg}" if neg else ""
         exp_raw = ir.get("mj_exp")
         exp_clause = ""
@@ -262,12 +271,8 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
                     exp_clause = f" --exp {exp_val}"
             except (TypeError, ValueError):
                 exp_clause = ""
-        prompt = f"{core} --ar {ar} --style raw{exp_clause}{no_clause} --v {mj_ver}"
-        return {
-            "model": f"midjourney_v{mj_ver}",
-            "prompt": prompt,
-            "api_params": {"aspect_ratio": ar, "tip": "V8.2 原生 2K 输出，更精准遵循指令；动漫风可换 Niji V8"},
-        }
+        prompt = f"{_strip_mj_flags(core)} --ar {ar} --style raw{exp_clause}{no_clause} --v {mj_ver}"
+        return {"model": f"midjourney_v{mj_ver}", "prompt": prompt, "api_params": {"aspect_ratio": ar, "tip": tip}}
 
     if "nano" in m or "gemini" in m:
         ref_note = f" Using character/style reference from {', '.join(refs)}." if refs else ""
@@ -376,7 +381,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     raw_beats = ir.get("timeline_beats")
     beats: List[Dict[str, Any]] = [b for b in raw_beats if isinstance(b, dict)] if isinstance(raw_beats, list) else []
 
-    # 1. ByteDance Seedance 2.0 (15s) / 2.5 (30s) / 2.6 (45s，支持最多 70 参考资产)
+    # 1. ByteDance Seedance 2.0 (15s) / 2.5 (30s) / 2.6 (保守 30s，小写 @image1/@video1 角色声明 + Lip sync)
     if "seedance" in m:
         if "2.6" in m or "2_6" in m or "latest" in m:
             model_id = "seedance_2.6"
@@ -385,25 +390,42 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         else:
             model_id = "seedance_2.5"
         dur_info = _apply_duration_limit(dur, model_id, auto_dur)
-        img_refs = [r for r in refs if "@Image" in r]
-        vid_refs = [r for r in refs if "@Video" in r]
+        eff_dur = dur_info["duration_sec"]
+        img_refs = [r for r in refs if "@image" in r.lower()]
+        vid_refs = [r for r in refs if "@video" in r.lower()]
         ref_lines = []
-        if img_refs:
-            ref_lines.append(f"Use the character in {img_refs[0]} as Subject 1.")
-        if len(img_refs) > 1:
-            ref_lines.append(f"Use {img_refs[1]} as environment/style reference.")
-        if vid_refs:
-            ref_lines.append(f"Follow the camera movement style in {vid_refs[0]}.")
-        subj_label = "Subject 1" if img_refs else subject
-        dial_phrase = f' Subject says in a {voice_style}: {{"{dialogue}"}}.' if dialogue else ""
-
-        if beats:
-            shot_text = " ".join(
-                f"Shot {i+1}: {shot_size}, {angle}. {subj_label}, {sanitize_visual_text(b.get('action', action))} inside {env}."
-                for i, b in enumerate(beats)
-            )
+        if model_id == "seedance_2.6":
+            if img_refs:
+                ref_lines.append("@image1 defines the character's facial structure, hair, and outfit only.")
+            if len(img_refs) > 1:
+                ref_lines.append("@image2 defines the environment and visual style only.")
+            if vid_refs:
+                ref_lines.append("@video1 defines the motion path and pacing only; ignore its background.")
+            subj_label = "the character referencing @image1" if img_refs else subject
+            dial_phrase = f' Says in a {voice_style}: "{dialogue}". Lip sync matches dialogue precisely.' if dialogue else ""
+            if beats:
+                shot_text = "\n".join(
+                    f"{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s: {shot_size}. {subj_label}, {sanitize_visual_text(b.get('action', action))}."
+                    for b in beats
+                )
+            else:
+                shot_text = f"0-{eff_dur}s: {shot_size}, {angle}, {move}. {subj_label}, {action} inside {env}.{dial_phrase}"
         else:
-            shot_text = f"Shot 1: {shot_size}, {angle}, {move}. {subj_label}, {action} inside {env}.{dial_phrase}"
+            if img_refs:
+                ref_lines.append(f"Use the character in {img_refs[0]} as Subject 1.")
+            if len(img_refs) > 1:
+                ref_lines.append(f"Use {img_refs[1]} as environment/style reference.")
+            if vid_refs:
+                ref_lines.append(f"Follow the camera movement style in {vid_refs[0]}.")
+            subj_label = "Subject 1" if img_refs else subject
+            dial_phrase = f' Subject says in a {voice_style}: {{"{dialogue}"}}.' if dialogue else ""
+            if beats:
+                shot_text = " ".join(
+                    f"Shot {i+1}: {shot_size}, {angle}. {subj_label}, {sanitize_visual_text(b.get('action', action))} inside {env}."
+                    for i, b in enumerate(beats)
+                )
+            else:
+                shot_text = f"Shot 1: {shot_size}, {angle}, {move}. {subj_label}, {action} inside {env}.{dial_phrase}"
 
         prefix = (" ".join(ref_lines) + "\n") if ref_lines else ""
         style_items = [x for x in (lighting, optics, medium) if x]
@@ -455,23 +477,31 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "references": refs},
         }
 
-    # 3. Kling 3.0 (15s) / Kling 4.5 Preview (2026-12-14 发布，3–45s)
+    # 3. Kling 3.0 (15s) / Kling 4.5 Preview (3–45s，官方 Sound: / [0-04s] 分段 / 单说话人)
     if "kling" in m:
         is_v45 = any(t in m for t in ("4.5", "4_5", "4.0", "4_0", "latest"))
         kling_id = "kling_4.5" if is_v45 else "kling_3.0"
         dur_info = _apply_duration_limit(dur, kling_id, auto_dur)
         eff_dur = dur_info["duration_sec"]
         speaker = f"@{ir.get('speaker_tag', 'Lead')}"
-        dial_phrase = f' {speaker} says in a {voice_style}: "{dialogue}"' if dialogue else ""
+        dial_phrase = f' {speaker} speaks in a {voice_style}: "{dialogue}"' if dialogue else ""
         head = ", ".join(x for x in (subject, action) if x)
         ctx = ", ".join(x for x in (env, lighting, optics, medium) if x)
-        prompt = (
-            f"[Shot 1 ({eff_dur}s): {shot_size}, {angle}] "
-            f"{head}. "
-            f"{ctx}. "
-            f"Camera movement: {move} (kept independent from complex body physics). {pacing_str}{dial_phrase} "
-            f"Audio: {ambient}. {_music_clause(music_policy, 'kling')}"
-        )
+        sound_tail = "SFX only, no music." if music_policy in ("none", "ambient_only") else "Include subtle cinematic score."
+        if is_v45 and beats:
+            seg_str = "\n".join(
+                f"[{_safe_int(b.get('start'), 0, 0, eff_dur):02d}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur):02d}s] {shot_size}. {sanitize_visual_text(b.get('action', action))}."
+                for b in beats
+            )
+            prompt = f"{seg_str}\n{ctx}. Camera: {move}. {pacing_str}{dial_phrase} Sound: {ambient}. {sound_tail}"
+        else:
+            prompt = (
+                f"[Shot 1 ({eff_dur}s): {shot_size}, {angle}] "
+                f"{head}. "
+                f"{ctx}. "
+                f"Camera movement: {move} (kept independent from complex body physics). {pacing_str}{dial_phrase} "
+                f"Sound: {ambient}. {sound_tail}"
+            )
         return {
             "model": kling_id,
             "prompt": _strip_mj_flags(prompt),
@@ -479,13 +509,13 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
         }
 
-    # 4. Google Veo 3.1 (4/6/8s) / Veo 4 (2026-04 发布，10–30s)
+    # 4. Google Veo 3.1 (4/6/8s) / Veo 4 (10–30s，官方推荐冒号分隔对白防字幕烧录 + SFX:/Ambient noise:)
     if "veo" in m:
         is_v4 = any(t in m for t in ("4", "latest")) and "3.1" not in m
         veo_id = "veo_4" if is_v4 else "veo_3.1"
         dur_info = _apply_duration_limit(dur, veo_id, auto_dur)
         if mode == "flf2v":
-            dial_phrase = f' Audio: The character speaks, "{dialogue}".' if dialogue else f" Audio: {ambient}."
+            dial_phrase = f" Ambient noise: {ambient}. Character says: {dialogue}." if dialogue else f" Ambient noise: {ambient}."
             prompt = (
                 f"The camera performs {move}, seamlessly transitioning from the starting frame to the ending frame. "
                 f"{action} in {env}, {lighting}, {medium}. {pacing_str}{dial_phrase}"
@@ -499,19 +529,20 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 b_sfx = sanitize_visual_text(b.get("sfx", ""))
                 sfx_part = f" SFX: {b_sfx}." if b_sfx else ""
                 lines.append(f"[{_format_mmss(s)}-{_format_mmss(e)}] {b_act}.{sfx_part}")
-            lines.append(f"{pacing_str} {_music_clause(music_policy, 'veo')}")
+            lines.append(f"{pacing_str} Ambient noise: {ambient}. {_music_clause(music_policy, 'veo')}")
             prompt = "\n".join(lines)
         else:
             veo_action = action
             for pat in _VEO_TEMPORAL_WORDS:
                 veo_action = re.sub(pat, "while", veo_action, flags=re.IGNORECASE)
-            dial_part = f' Dialogue ({voice_style}): "{dialogue}".' if dialogue else ""
+            # 官方建议用冒号而非双引号，避免 Veo 把对白当字幕烧录到画面里
+            dial_part = f" {subject} says in a {voice_style}: {dialogue}." if dialogue else ""
             cam_part = ", ".join(x for x in (shot_size, angle, move, optics) if x)
             style_part = ", ".join(x for x in (lighting, medium) if x)
             prompt = (
                 f"{cam_part}. {subject}. {veo_action}. "
-                f"In {env}. {style_part}. {pacing_str} "
-                f"Audio: {ambient}.{dial_part} {_music_clause(music_policy, 'veo')}"
+                f"In {env}. {style_part}. {pacing_str}{dial_part} "
+                f"Ambient noise: {ambient}. {_music_clause(music_policy, 'veo')}"
             )
         return {
             "model": veo_id,
@@ -520,17 +551,26 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
         }
 
-    # 5. Alibaba Wan 2.2 (本地开源静音) / Wan 2.7 (云端 API 2–15s) 或未知新模型保鲜提示
+    # 5. Alibaba Wan 2.2 (本地开源静音) / Wan 2.7 (云端原生音画 API：Shot N [0-5s] + 显式 @Image1 + Voice/SFX/Music)
     is_wan27 = "wan" in m and any(t in m for t in ("2.7", "2_7", "2.6", "2_6", "latest"))
     if is_wan27:
         dur_info = _apply_duration_limit(dur, "wan_2.7", auto_dur)
-        dial_part = f' Dialogue: "{dialogue}".' if dialogue else ""
-        prompt = f"{subject}, {action}. In {env}, {lighting}, {medium}. Camera movement: {move}. {pacing_str}{dial_part}"
+        eff_dur = dur_info["duration_sec"]
+        ref_map = f"The subject from {refs[0]} " if refs else f"{subject} "
+        if beats:
+            body = "\n".join(
+                f"Shot {i+1} [{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s]: {sanitize_visual_text(b.get('action', action))}."
+                for i, b in enumerate(beats)
+            )
+        else:
+            body = f"Shot 1 [0-{eff_dur}s]: {ref_map}{action} in {env}, {lighting}, {medium}. Camera: {move}. {pacing_str}"
+        voice_line = f"Voice: {voice_style} says: {dialogue}." if dialogue else "Voice: none."
+        prompt = f"{body}\n{voice_line} SFX: {ambient}. Music: {_music_clause(music_policy, 'wan')}"
         return {
             "model": "wan_2.7",
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
-            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "resolution": "1080p"},
+            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "resolution": "1080p", "references": refs},
         }
 
     # 5. Alibaba Wan 2.2 (开源静音视觉模型) 或未知新模型保鲜提示
@@ -697,9 +737,10 @@ def run_adapter_tests() -> bool:
     assert "[Shot 1" in kl_res["prompt"] and "gentle cheerful child voice" in kl_res["prompt"]
     assert "3D CGI render" in kl_res["negative_prompt"]
 
-    # 6. Veo 3.1: 无 then, 含 Audio:
+    # 6. Veo 3.1/4: 无 then, 含 Ambient noise:, 冒号分隔对白（不烧录字幕）
     veo_res = compile_video_prompt(sample_ir, "veo")
-    assert " then " not in f" {veo_res['prompt'].lower()} " and "Audio:" in veo_res["prompt"]
+    assert " then " not in f" {veo_res['prompt'].lower()} " and "Ambient noise:" in veo_res["prompt"]
+    assert 'says in a' in veo_res["prompt"] and '"Look at the frog!"' not in veo_res["prompt"]
 
     # 7. Wan 2.2: CFG=3.5、16 倍数分辨率、4n+1 帧数、I2V 不重复静态外貌
     wan_i2v = compile_video_prompt({**sample_ir, "mode": "i2v"}, "wan")

@@ -63,6 +63,7 @@ description: "影视视听与导演级全流程创作大师工坊。深度融合
 > 1. **AI 大脑 100% 主导创意层**：理解用户一句话意图、按维果茨基 ZPD 渐进引导、从 120 流派中按审美选配与混搭、动态构思**任意镜数与节奏**的剧本分镜、撰写地道电影英文（外貌/微表情/光学/动作/声音），并产出标准 `UnifiedShotIR` JSON。
 > 2. **Python 脚本只做确定性工具层**：`director_synthesizer.py --mode storyboard` 仅作教学/兜底参考，**禁止 AI 偷懒直接把固定 5 镜模板当最终交付物**；脚本的核心职责是加载 120 流派资产、提供 6 大新手预设 (`--mode presets`)、静态审计废词。
 > 3. **多模型方言编译交给下游编译器**：将 AI 构思好的 `UnifiedShotIR` JSON 传给 `topic-ai-video-creative-engine/scripts/cinematic_prompt_compiler.py --ir-json`，由代码零失误完成校验、去污染、参数计算与 ZPD 三步照抄卡片渲染。
+> 4. **动态联网保鲜门禁 (Freshness Policy)**：当用户提到新导演/新流派、**“最新模型”**或不在已收录列表里的模型版本时，AI 必须**主动联网检索官方资料并二次核验**，严禁凭旧记忆硬套过期规则。
 
 ---
 

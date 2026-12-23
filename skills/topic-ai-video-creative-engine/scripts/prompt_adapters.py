@@ -28,6 +28,7 @@ from typing import Any, Dict, List
 MODEL_MAX_DURATION_SEC: Dict[str, int] = {
     "seedance_2.0": 15,
     "seedance_2.5": 30,
+    "seedance_2.6": 45,
     "kling_3.0": 15,
     "minimax_h3": 15,
     "veo_3.1": 8,
@@ -307,6 +308,39 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     支持: seedance (2.0/2.5), minimax (H3/Hailuo 3.0), kling (3.0), veo (3.1), wan (2.2)
     """
     m = model.lower().strip()
+    # 检测未收录的未来大版本（如 kling_4.0 / veo_4 / minimax_h4 / seedance_3 / sora_3），强制触发联网保鲜提醒
+    known_future_miss = bool(re.search(r"(seedance[_ ]?[3-9]|kling[_ ]?[4-9]|veo[_ ]?[4-9]|h[4-9]|wan[_ ]?[3-9]|sora)", m))
+    if known_future_miss:
+        shot_size = sanitize_visual_text(ir.get("shot_size", "medium shot"))
+        angle = sanitize_visual_text(ir.get("camera_angle", "eye-level"))
+        raw_move = sanitize_visual_text(ir.get("camera_movement", "steady tracking shot"))
+        move = _normalize_camera_motion_en(raw_move)
+        subject = sanitize_visual_text(ir.get("subject", ""))
+        action = sanitize_visual_text(ir.get("action", ""))
+        env = sanitize_visual_text(ir.get("environment", ""))
+        lighting = sanitize_visual_text(ir.get("lighting", ""))
+        medium = sanitize_visual_text(ir.get("medium", ""))
+        neg = sanitize_visual_text(ir.get("negative_constraints", ""))
+        ar = ir.get("aspect_ratio", "16:9") or "16:9"
+        pacing = (ir.get("pacing") or "snappy").lower().strip()
+        raw_dur = ir.get("duration_sec")
+        auto_dur = raw_dur is None or isinstance(raw_dur, bool) or str(raw_dur).strip() in ("", "0", "auto")
+        dur = estimate_optimal_duration(ir) if auto_dur else _safe_int(raw_dur, default=estimate_optimal_duration(ir), lo=1, hi=60)
+        return {
+            "model": m,
+            "prompt": _strip_mj_flags(f"{shot_size}, {angle}, {move}. {subject}, {action}, {env}. {lighting}, {medium}. {_pacing_clause(pacing)}"),
+            "negative_prompt": neg,
+            "api_params": {
+                "mode": (ir.get("mode") or "t2v").lower().strip(),
+                "pacing": pacing,
+                "duration_sec": dur,
+                "max_duration_sec": dur,
+                "duration_auto_estimated": auto_dur,
+                "aspect_ratio": ar,
+                "freshness_required": True,
+                "freshness_warning": f"模型 '{model}' 为未收录的新版本或外部模型：请 AI 主动联网核验最新官方提示词语法、时长上限与音频支持，切勿硬套旧版规则。",
+            },
+        }
     shot_size = sanitize_visual_text(ir.get("shot_size", "medium shot"))
     angle = sanitize_visual_text(ir.get("camera_angle", "eye-level"))
     raw_move = sanitize_visual_text(ir.get("camera_movement", "steady tracking shot"))
@@ -321,7 +355,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     ar = ir.get("aspect_ratio", "16:9") or "16:9"
     raw_dur = ir.get("duration_sec")
     auto_dur = raw_dur is None or isinstance(raw_dur, bool) or str(raw_dur).strip() in ("", "0", "auto")
-    dur = estimate_optimal_duration(ir) if auto_dur else _safe_int(raw_dur, default=estimate_optimal_duration(ir), lo=1, hi=30)
+    dur = estimate_optimal_duration(ir) if auto_dur else _safe_int(raw_dur, default=estimate_optimal_duration(ir), lo=1, hi=60)
     pacing = (ir.get("pacing") or "snappy").lower().strip()
     pacing_str = _pacing_clause(pacing)
     dialogue = _escape_dialogue(ir.get("dialogue") or "")
@@ -334,10 +368,14 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     raw_beats = ir.get("timeline_beats")
     beats: List[Dict[str, Any]] = [b for b in raw_beats if isinstance(b, dict)] if isinstance(raw_beats, list) else []
 
-    # 1. ByteDance Seedance 2.0 (15s 上限) / 2.5 (30s 上限)
+    # 1. ByteDance Seedance 2.0 (15s) / 2.5 (30s) / 2.6 (45s，支持最多 70 参考资产)
     if "seedance" in m:
-        is_v20 = any(tag in m for tag in ("2.0", "2_0", "v2")) and "2.5" not in m and "2_5" not in m
-        model_id = "seedance_2.0" if is_v20 else "seedance_2.5"
+        if "2.6" in m or "2_6" in m or "latest" in m:
+            model_id = "seedance_2.6"
+        elif any(tag in m for tag in ("2.0", "2_0", "v2")) and "2.5" not in m and "2_5" not in m:
+            model_id = "seedance_2.0"
+        else:
+            model_id = "seedance_2.5"
         dur_info = _apply_duration_limit(dur, model_id, auto_dur)
         img_refs = [r for r in refs if "@Image" in r]
         vid_refs = [r for r in refs if "@Video" in r]
@@ -468,7 +506,27 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
         }
 
-    # 5. Alibaba Wan 2.2 (开源静音视觉模型：单次约 5–8s、I2V 不重复外观、CFG=3.5、16 倍数分辨率、4n+1 帧)
+    # 5. Alibaba Wan 2.2 (开源静音视觉模型) 或未知新模型保鲜提示
+    is_known_wan = "wan" in m
+    if not is_known_wan:
+        # 不静默吞掉未知模型：显式标记需上层 AI 主动联网核验最新官方语法与时长上限
+        dur_info = _apply_duration_limit(dur, "wan_2.2", auto_dur)
+        return {
+            "model": m or "unknown_model",
+            "prompt": _strip_mj_flags(
+                f"{shot_size}, {angle}, {move}. {subject}, {action}, {env}. {lighting}, {medium}. {pacing_str}"
+            ),
+            "negative_prompt": neg,
+            "api_params": {
+                "mode": mode,
+                "pacing": pacing,
+                **dur_info,
+                "aspect_ratio": ar,
+                "freshness_required": True,
+                "freshness_warning": f"模型 '{model}' 不在已收录列表中：请 AI 主动联网核验该模型最新官方提示词语法、时长上限与音频支持，切勿硬套旧规则。",
+            },
+        }
+
     dur_info = _apply_duration_limit(dur, "wan_2.2", auto_dur)
     lip_cue = " Opens mouth naturally with subtle lip movements as if speaking." if dialogue else ""
     if mode == "i2v":

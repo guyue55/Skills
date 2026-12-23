@@ -46,6 +46,7 @@ _MODEL_LABELS = {
     "gpt_image": "GPT-Image（空间位置和文字排版理解准）",
     "seedance_2.0": "ByteDance Seedance 2.0（单次最长 15s，多图引用 @Image1 最稳）",
     "seedance_2.5": "ByteDance Seedance 2.5（单次最长 30s，多图引用 @Image1 + 长镜最稳）",
+    "seedance_2.6": "ByteDance Seedance 2.6（单次最长 45s，支持最多 70 参考资产 + 高动态动作）",
     "minimax_h3": "MiniMax H3 / 海螺 3.0（单次 4–15s 全模态时间线 + 细腻微表情与物理）",
     "kling_3.0": "Kling 3.0（单次最长 15s，物理动作扎实，原生支持最多 6 镜切镜）",
     "veo_3.1": "Google Veo 3.1（单次最长 8s，画质与声音同步极强，支持时间戳多镜）",
@@ -105,8 +106,8 @@ def validate_ir(ir: Dict[str, Any]) -> Dict[str, Any]:
     if dur is not None and dur != "" and dur != "auto":
         if isinstance(dur, bool) or not isinstance(dur, int):
             errors.append(f"duration_sec='{dur}' 必须为整数秒或留空自动评估。")
-        elif dur < 1 or dur > 30:
-            errors.append(f"duration_sec={dur} 超出主流视频模型单次生成边界 (1–30s)。")
+        elif dur < 1 or dur > 45:
+            errors.append(f"duration_sec={dur} 超出主流视频模型单次生成边界 (1–45s)。")
 
     mode = str(ir.get("mode", "t2v")).lower().strip()
     if mode not in {"t2v", "i2v", "flf2v", "r2v"}:
@@ -259,6 +260,8 @@ def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
     ])
     if vparams.get("duration_warning"):
         lines.append(f"   - ⚠️ 时长提醒：{vparams['duration_warning']}")
+    if vparams.get("freshness_required"):
+        lines.append(f"   - 🌐 保鲜提醒：{vparams['freshness_warning']}")
     if vid["model"] == "wan_2.2":
         p = vid["api_params"]
         lines.append(

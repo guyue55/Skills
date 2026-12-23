@@ -69,13 +69,57 @@ def estimate_optimal_duration(ir: Dict[str, Any]) -> int:
 
 
 def _pacing_clause(pacing: str = "snappy") -> str:
-    """返回节奏控制指令（默认 snappy 利落紧凑，避免 AI 视频常见慢吞吞/假慢动作）"""
+    """返回节奏控制指令（默认 snappy 利落紧凑；fast/snappy 明确禁用慢动作防 AI 凑时长拖沓）"""
     p = (pacing or "snappy").lower().strip()
     if p == "fast":
-        return "Fast dynamic pacing, sharp momentum, crisp responsive movement."
+        return "Fast real-time pacing, no slow motion, no bullet time, rapid consecutive exchanges, sharp momentum, crisp impact cuts."
     if p == "calm":
         return "Gentle calm pacing, unhurried natural breathing rhythm."
-    return "Crisp real-time pacing, brisk responsive motion, no sluggish drag."
+    return "Crisp real-time pacing, no slow motion, brisk responsive motion, no sluggish drag."
+
+
+# 常见视频平台通用风控与版权拦截高危词表（命中仅做前置警告与替换建议，不硬删用户原意）
+_COPYRIGHT_IP_PATTERNS = [
+    (r"\b(imax|dolby(?:\s+vision|\s+atmos)?|panavision|red\s+v-raptor)\b", "商业院线/硬件商标词可能触发输出端版权审核，建议改用 generic cinematic / large-format anamorphic 描述。"),
+    (r"\b(marvel|avengers|iron\s*man|spider-?man|batman|superman|star\s*wars|lightsaber|jedi|darth\s*vader|harry\s*potter|hogwarts|lord\s+of\s+the\s+rings|balrog|disney|pixar|ghibli|miyazaki|naruto|one\s*piece|dragon\s*ball|genshin|transformers|gundam|godzilla)\b", "强版权 IP/角色/作品名极易触发版权拦截，请改用原创外形、材质与服化道描述。"),
+    (r"\b(plasma\s+(?:greatsword|sword|blade)|obsidian\s+(?:armor|battle\s+armor))\b", "高辨识度科幻兵器/战甲组合易撞车现有电影/游戏 IP（实测触发 Seedance 2.5 输出版权拦截），建议改用原创冷兵器或东/西方写意甲胄。"),
+]
+_SAFETY_MODERATION_PATTERNS = [
+    (r"\b(gore|gory|decapitat\w*|dismember\w*|behead\w*|blood\s+splatter|mutilat\w*|entrails|torture)\b", "重度血腥/肢解词汇易触发平台暴力拦截，建议改用 sparks / dust / shockwave / ink splash 等电影化冲击表现。"),
+    (r"\b(nsfw|nude|nudity|explicit\s+sex|erotic|porn\w*)\b", "成人/裸露敏感词易触发平台安全拦截，请移除或改为合规服饰描述。"),
+]
+
+
+def check_moderation_risks(
+    prompt_text: str,
+    duration_sec: int = 0,
+    beats: List[Dict[str, Any]] | None = None,
+    pacing: str = "snappy",
+) -> List[str]:
+    """
+    通用风控与节奏密度前置体检：
+    1. 拦截常见商业商标 / 强版权 IP / 高危暴力色情词，提前给出替换建议；
+    2. 针对 fast/snappy 快节奏动作镜头，检测单拍平均时长过长（>2.2s），预警 AI 自动补慢动作。
+    """
+    warnings: List[str] = []
+    text = prompt_text or ""
+    for pat, msg in _COPYRIGHT_IP_PATTERNS + _SAFETY_MODERATION_PATTERNS:
+        m = re.search(pat, text, flags=re.IGNORECASE)
+        if m:
+            warnings.append(f"[风控预警] 命中 '{m.group(0)}'：{msg}")
+
+    p = (pacing or "snappy").lower().strip()
+    if p == "fast" and duration_sec >= 8:
+        beat_list = [b for b in (beats or []) if isinstance(b, dict)]
+        if not beat_list:
+            warnings.append(
+                f"[节奏预警] 你选择了 fast 快节奏且时长 {duration_sec}s，但未拆分 timeline_beats；AI 极易自动补慢动作凑时长。建议每 1.5–2s 写 1 个明确动作/交锋节拍。"
+            )
+        elif duration_sec / len(beat_list) > 2.2:
+            warnings.append(
+                f"[节奏预警] 当前 {duration_sec}s 仅有 {len(beat_list)} 个节拍（平均 {duration_sec / len(beat_list):.1f}s/拍），fast 打斗建议加密到 ≥{max(4, int(round(duration_sec / 1.8)))} 拍（每拍 1–2s 一次攻防碰撞）。"
+            )
+    return warnings
 
 
 def _continuity_clause(ir: Dict[str, Any]) -> str:
@@ -334,6 +378,12 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
     }
 
 
+def _preflight_field(text: str, duration_sec: int, beats: List[Dict[str, Any]], pacing: str) -> Dict[str, Any]:
+    """统一生成可选 preflight_warnings 字段，避免在正常输出中塞入空列表"""
+    warnings = check_moderation_risks(text, duration_sec=duration_sec, beats=beats, pacing=pacing)
+    return {"preflight_warnings": warnings} if warnings else {}
+
+
 def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[str, Any]:
     """
     将 UnifiedShotIR 编译为严格对齐 2026 官方标准的视频模型 Payload。
@@ -430,10 +480,12 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             subj_label = "the character referencing @image1" if img_refs else subject
             dial_phrase = f' Says in a {voice_style}: "{dialogue}". Lip sync matches dialogue precisely.' if dialogue else ""
             if beats:
-                shot_text = "\n".join(
-                    f"{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s: {shot_size}. {subj_label}, {sanitize_visual_text(b.get('action', action))}."
+                # 顶部一次锚定场景与主体，避免每拍重复堆叠稀释动作密度
+                anchor = f"Scene: {shot_size}, {angle}. {subj_label} inside {env}.\n"
+                shot_text = anchor + "\n".join(
+                    f"{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s: {sanitize_visual_text(b.get('action', action))}."
                     for b in beats
-                )
+                ) + dial_phrase
             else:
                 shot_text = f"0-{eff_dur}s: {shot_size}, {angle}, {move}. {subj_label}, {action} inside {env}.{dial_phrase}"
         else:
@@ -446,10 +498,12 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             subj_label = "Subject 1" if img_refs else subject
             dial_phrase = f' Subject says in a {voice_style}: {{"{dialogue}"}}.' if dialogue else ""
             if beats:
-                shot_text = " ".join(
-                    f"Shot {i+1}: {shot_size}, {angle}. {subj_label}, {sanitize_visual_text(b.get('action', action))} inside {env}."
-                    for i, b in enumerate(beats)
-                )
+                # 顶部一次锚定场景与主体，每拍保留明确起止秒数并保留对白
+                anchor = f"Scene: {shot_size}, {angle}, {move}. {subj_label} inside {env}.\n"
+                shot_text = anchor + " ".join(
+                    f"{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s: {sanitize_visual_text(b.get('action', action))}."
+                    for b in beats
+                ) + dial_phrase
             else:
                 shot_text = f"Shot 1: {shot_size}, {angle}, {move}. {subj_label}, {action} inside {env}.{dial_phrase}"
 
@@ -462,10 +516,23 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             f"Pacing: {pacing_str}\n"
             f"Audio: {ambient}. {_music_clause(music_policy, 'seedance')}"
         )
+        preflight = check_moderation_risks(
+            f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}",
+            duration_sec=eff_dur,
+            beats=beats,
+            pacing=pacing,
+        )
         return {
             "model": model_id,
             "prompt": _strip_mj_flags(prompt),
-            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "references": refs},
+            "api_params": {
+                "mode": mode,
+                "pacing": pacing,
+                **dur_info,
+                "aspect_ratio": ar,
+                "references": refs,
+                **({"preflight_warnings": preflight} if preflight else {}),
+            },
         }
 
     # 2. MiniMax H3 (Hailuo 3.0，单次 4–15s) 官方全模态时间线结构
@@ -501,7 +568,14 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         return {
             "model": "minimax_h3",
             "prompt": _strip_mj_flags(prompt),
-            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "references": refs},
+            "api_params": {
+                "mode": mode,
+                "pacing": pacing,
+                **dur_info,
+                "aspect_ratio": ar,
+                "references": refs,
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing),
+            },
         }
 
     # 3. Kling 3.0 (15s) / Kling 4.5 Preview (3–45s，官方 Sound: / [0-04s] 分段 / 单说话人)
@@ -533,7 +607,13 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "model": kling_id,
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
-            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
+            "api_params": {
+                "mode": mode,
+                "pacing": pacing,
+                **dur_info,
+                "aspect_ratio": ar,
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing),
+            },
         }
 
     # 4. Google Veo 3.1 (4/6/8s) / Veo 4 (10–30s，官方推荐冒号分隔对白防字幕烧录 + SFX:/Ambient noise:)
@@ -575,7 +655,13 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "model": veo_id,
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
-            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
+            "api_params": {
+                "mode": mode,
+                "pacing": pacing,
+                **dur_info,
+                "aspect_ratio": ar,
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing),
+            },
         }
 
     # 5. Alibaba Wan 2.2 (本地开源静音) / Wan 2.7 (云端原生音画 API：Shot N [0-5s] + 显式 @Image1 + Voice/SFX/Music)
@@ -597,7 +683,15 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "model": "wan_2.7",
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
-            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "resolution": "1080p", "references": refs},
+            "api_params": {
+                "mode": mode,
+                "pacing": pacing,
+                **dur_info,
+                "aspect_ratio": ar,
+                "resolution": "1080p",
+                "references": refs,
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing),
+            },
         }
 
     # 5. Alibaba Wan 2.2 (开源静音视觉模型) 或未知新模型保鲜提示
@@ -781,7 +875,27 @@ def run_adapter_tests() -> bool:
     ms_veo = compile_multi_shot([sample_ir, {**sample_ir, "action": "stepping back"}], "veo")
     assert "[00:00-00:06]" in ms_veo["prompt"]
 
-    print("✅ [prompt_adapters v2.0] 全部 8 项 2026 官方标准单元测试通过！")
+    # 9. Seedance beats 去重 + 保留时间段与对白 + 风控/节奏密度预警
+    sd_beats = compile_video_prompt({
+        **sample_ir,
+        "duration_sec": 10,
+        "pacing": "fast",
+        "environment": "ancient bridge in storm",
+        "lighting": "IMAX storm lighting",
+        "timeline_beats": [
+            {"start": 0, "end": 5, "action": "lunges forward"},
+            {"start": 5, "end": 10, "action": "parries overhead strike"},
+        ],
+    }, "seedance_2.5")
+    assert "0-5s: lunges forward." in sd_beats["prompt"] and "5-10s: parries overhead strike." in sd_beats["prompt"]
+    assert sd_beats["prompt"].count("ancient bridge in storm") == 1
+    assert '{"Look at the frog!"}' in sd_beats["prompt"]
+    assert "no slow motion" in sd_beats["prompt"].lower()
+    pw = sd_beats["api_params"].get("preflight_warnings", [])
+    assert any("IMAX" in w for w in pw), f"expected IMAX warning, got {pw}"
+    assert any("节奏预警" in w for w in pw), f"expected pacing warning, got {pw}"
+
+    print("✅ [prompt_adapters v2.0] 全部 9 项 2026 官方标准单元测试通过！")
     return True
 
 

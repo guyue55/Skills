@@ -78,6 +78,29 @@ def _pacing_clause(pacing: str = "snappy") -> str:
     return "Crisp real-time pacing, brisk responsive motion, no sluggish drag."
 
 
+def _continuity_clause(ir: Dict[str, Any]) -> str:
+    """将可选连贯性字段（尾帧接力、180°轴线站位、视线匹配、光影色温锁）编译为可执行英文指令"""
+    parts: List[str] = []
+    if ir.get("chain_from_prev"):
+        parts.append("Continuing seamlessly from the previous frame.")
+    sp = (ir.get("screen_position") or "").strip().lower()
+    if sp in ("left", "right", "center"):
+        parts.append(f"Positioned strictly on screen-{sp}; camera stays on the same side of the 180-degree axis.")
+    elif sp:
+        parts.append(sanitize_visual_text(sp) + ".")
+    el = (ir.get("eyeline") or "").strip().lower()
+    if el in ("left", "right"):
+        parts.append(f"Gaze fixed 10 degrees off-camera toward screen-{el}.")
+    elif el == "camera":
+        parts.append("Maintains steady eye contact with the camera lens.")
+    elif el:
+        parts.append(f"Eyeline: {sanitize_visual_text(el)}.")
+    clock = sanitize_visual_text(ir.get("continuity_lock") or "")
+    if clock:
+        parts.append(f"Continuity lock: {clock}.")
+    return " ".join(parts)
+
+
 def _apply_duration_limit(requested_dur: int, model_key: str, auto_estimated: bool = False) -> Dict[str, Any]:
     """按官方上限钳制单次时长，并返回是否超限及用户可读提醒"""
     cap = MODEL_MAX_DURATION_SEC.get(model_key, 15)
@@ -371,6 +394,9 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     dur = estimate_optimal_duration(ir) if auto_dur else _safe_int(raw_dur, default=estimate_optimal_duration(ir), lo=1, hi=60)
     pacing = (ir.get("pacing") or "snappy").lower().strip()
     pacing_str = _pacing_clause(pacing)
+    cont_str = _continuity_clause(ir)
+    if cont_str:
+        pacing_str = f"{cont_str} {pacing_str}"
     dialogue = _escape_dialogue(ir.get("dialogue") or "")
     voice_style = sanitize_visual_text(ir.get("voice_style") or "") or "natural clear voice"
     ambient = sanitize_visual_text(ir.get("ambient_audio", "natural room tone matching the scene"))

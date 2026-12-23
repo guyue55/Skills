@@ -61,3 +61,28 @@
    * 如果不需要超长一镜到底，**4–5s 短爆发 + 尾帧接力**往往比硬写一段 30s 提示词稳得多、废片率低得多。
 4. **反推爆款视觉参数（JSON Reverse-Engineering）**：
    * 看到特别好看的电影截图，让多模态 AI 反推它的 `Lighting / Camera Rig / Lens / Motion Physics / Texture`，再喂给本技能的 `UnifiedShotIR`，比自己绞尽脑汁想形容词准 10 倍。
+
+---
+
+## 五、 本手册已在代码中可执行落地的字段（传了就自动生效！）
+
+在 `UnifiedShotIR` JSON 里填入以下**可选字段**，[`prompt_adapters.py`](../scripts/prompt_adapters.py) 会自动把它们编译进 Seedance 2.6 / Kling 4.5 / MiniMax H3 / Veo 4 / Wan 的提示词：
+
+| 字段 | 示例值 | 自动编译效果 |
+| :--- | :--- | :--- |
+| `chain_from_prev` | `true` | 自动注入 `Continuing seamlessly from the previous frame.`（尾帧接力） |
+| `screen_position` | `"left"` / `"right"` | 锁死左右站位与 **180° 轴线** |
+| `eyeline` | `"right"` / `"left"` / `"camera"` | 精确锁死 **视线匹配** 方向（10° off-camera） |
+| `continuity_lock` | `"5600K overcast, identical navy coat"` | 固定全片色温、光线与服装持久性 |
+
+---
+
+## 六、 补齐 3 个剪辑与防崩冷知识（2026 实战）
+
+1. **30° 景别/角度差法则**：同一个人连切两镜时，机位角度至少变 **30°**（或景别大跨度切换，如全景→特写），否则像“抽搐卡顿”。
+2. **J-Cut / L-Cut 声音桥接**：把下一镜的声音提前 **0.5–1.5s** 铺在上一镜末尾（J-Cut），或上一镜余音延后到下一镜开头（L-Cut），能瞬间抹掉 AI 片段之间的“拼凑感”。
+3. **4 大高频画面翻车秒修**：
+   * **手部崩坏**：简化手部动作（平放/戴手套），优先用 FLUX/MJ 画完好手再做 I2V。
+   * **镜面/反射穿帮**：避免“照镜子交互动作”，改用模糊虚焦反光或错开角度。
+   * **背景人群融化**：明确 `shallow depth of field, background crowd heavily blurred into soft bokeh`。
+   * **画面文字乱码**：商用标题/Logo/字幕**一律在剪辑软件后贴**，不要指望视频模型逐帧拼对。

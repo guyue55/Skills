@@ -83,10 +83,12 @@ _COPYRIGHT_IP_PATTERNS = [
     (r"\b(imax|dolby(?:\s+vision|\s+atmos)?|panavision|red\s+v-raptor)\b", "商业院线/硬件商标词可能触发输出端版权审核，建议改用 generic cinematic / large-format anamorphic 描述。"),
     (r"\b(marvel|avengers|iron\s*man|spider-?man|batman|superman|star\s*wars|lightsaber|jedi|darth\s*vader|harry\s*potter|hogwarts|lord\s+of\s+the\s+rings|balrog|disney|pixar|ghibli|miyazaki|naruto|one\s*piece|dragon\s*ball|genshin|transformers|gundam|godzilla)\b", "强版权 IP/角色/作品名极易触发版权拦截，请改用原创外形、材质与服化道描述。"),
     (r"\b(plasma\s+(?:greatsword|sword|blade)|obsidian\s+(?:armor|battle\s+armor))\b", "高辨识度科幻兵器/战甲组合易撞车现有电影/游戏 IP（实测触发 Seedance 2.5 输出版权拦截），建议改用原创冷兵器或东/西方写意甲胄。"),
+    (r"(漫威|复仇者联盟|钢铁侠|蜘蛛侠|蝙蝠侠|超人|星球大战|光剑|黑武士|哈利波特|指环王|迪士尼|皮克斯|吉卜力|宫崎骏|火影忍者|海贼王|七龙珠|原神|变形金刚|高达|奥特曼|哥斯拉)", "强版权中文 IP/角色/作品名易触发版权拦截，请改用原创外形、材质与服化道描述。"),
 ]
 _SAFETY_MODERATION_PATTERNS = [
     (r"\b(gore|gory|decapitat\w*|dismember\w*|behead\w*|blood\s+splatter|mutilat\w*|entrails|torture)\b", "重度血腥/肢解词汇易触发平台暴力拦截，建议改用 sparks / dust / shockwave / ink splash 等电影化冲击表现。"),
     (r"\b(nsfw|nude|nudity|explicit\s+sex|erotic|porn\w*)\b", "成人/裸露敏感词易触发平台安全拦截，请移除或改为合规服饰描述。"),
+    (r"(斩首|断肢|肢解|开膛破肚|血肉横飞|酷刑|虐杀|裸体|全裸|色情|露点)", "重度血腥/裸露敏感词易触发平台安全拦截，建议改用火花/水墨/尘土冲击等电影化表达或合规服饰描述。"),
 ]
 
 
@@ -944,7 +946,11 @@ def run_adapter_tests() -> bool:
     assert 'Look at the frog!' in sd26_locked["prompt"]
     assert not any("一致性预警" in w for w in sd26_locked["api_params"].get("preflight_warnings", []))
 
-    print("✅ [prompt_adapters v2.0] 全部 10 项 2026 官方标准单元测试通过！")
+    # 11. 中文风控关键词覆盖测试
+    cn_risk = check_moderation_risks("一位手持光剑的战士在雨中血肉横飞地战斗")
+    assert any("光剑" in w for w in cn_risk) and any("血肉横飞" in w for w in cn_risk), f"unexpected cn warnings: {cn_risk}"
+
+    print("✅ [prompt_adapters v2.0] 全部 11 项 2026 官方标准单元测试通过！")
     return True
 
 

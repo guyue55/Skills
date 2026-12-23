@@ -296,7 +296,7 @@ def main():
     parser.add_argument("--model", "-m", default="auto", help="视频目标模型 (auto / seedance / minimax / kling / veo / wan)")
     parser.add_argument("--image-model", "-i", default="flux", help="首帧生图目标模型 (flux / midjourney / nano_banana / gpt_image)")
     parser.add_argument("--mode", choices=["t2v", "i2v", "flf2v", "r2v"], default="", help="生成模式（留空时有参考图自动选 r2v）")
-    parser.add_argument("--subject", default="a curious toddler in soft knitwear", help="核心主体描述")
+    parser.add_argument("--subject", default="the protagonist", help="核心主体描述")
     parser.add_argument("--action", "-s", default="stacking wooden blocks carefully with a gentle blink", help="单一核心动作描述")
     parser.add_argument("--scene", default="warm sunlit living room with wooden toys on a soft rug", help="场景环境描述")
     parser.add_argument("--dialogue", default="", help="原生对白台词")

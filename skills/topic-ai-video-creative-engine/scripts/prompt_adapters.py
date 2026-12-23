@@ -24,15 +24,18 @@ AI 生图提示词、AI 视频提示词（含单镜与多镜时间戳）以及�
 import re
 from typing import Any, Dict, List
 
-# 2026 官方单次生成最长时长上限 (秒)
+# 2026-12 交叉核验官方单次生成最长时长上限 (秒)
 MODEL_MAX_DURATION_SEC: Dict[str, int] = {
     "seedance_2.0": 15,
     "seedance_2.5": 30,
-    "seedance_2.6": 45,
+    "seedance_2.6": 30,  # FORCE 发布会保守基准 4–30s（部分渠道宣称 45s，请以控制台实显为准）
     "kling_3.0": 15,
-    "minimax_h3": 15,
-    "veo_3.1": 8,
-    "wan_2.2": 8,
+    "kling_4.5": 45,     # 2026-12-14 发布 Preview，3–45s
+    "minimax_h3": 15,    # 4–15s（MiniMax H4 截至 2026-12 尚未发布）
+    "veo_3.1": 8,        # 4/6/8s
+    "veo_4": 30,         # 2026-04 发布，10–30s
+    "wan_2.2": 8,        # 本地开源静音，5–8s
+    "wan_2.7": 15,       # 云端 API，2026-04 发布，2–15s
 }
 
 
@@ -245,7 +248,8 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
     refs: List[str] = [str(r) for r in raw_refs if r] if isinstance(raw_refs, list) else []
 
     if "midjourney" in m or m == "mj":
-        # 将 medium（画风媒介）前置到 optics 之前，并过滤空字段避免多余逗号
+        # 默认使用 2026-12 主流 Midjourney V8.2（原生 2K HD），传入 v7/7 时兼容 V7
+        mj_ver = "7" if ("v7" in m or "7" in m) else "8.2"
         parts = [p for p in (shot_size, angle, medium, subject, action, env, lighting, optics) if p]
         core = _shorten_for_midjourney(", ".join(parts))
         no_clause = f" --no {neg}" if neg else ""
@@ -258,11 +262,11 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
                     exp_clause = f" --exp {exp_val}"
             except (TypeError, ValueError):
                 exp_clause = ""
-        prompt = f"{core} --ar {ar} --style raw{exp_clause}{no_clause} --v 7"
+        prompt = f"{core} --ar {ar} --style raw{exp_clause}{no_clause} --v {mj_ver}"
         return {
-            "model": "midjourney_v7",
+            "model": f"midjourney_v{mj_ver}",
             "prompt": prompt,
-            "api_params": {"aspect_ratio": ar, "tip": "可配合 Draft Mode 快速试构图，再用 Omni Reference 锁角色"},
+            "api_params": {"aspect_ratio": ar, "tip": "V8.2 原生 2K 输出，更精准遵循指令；动漫风可换 Niji V8"},
         }
 
     if "nano" in m or "gemini" in m:
@@ -308,8 +312,8 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     支持: seedance (2.0/2.5), minimax (H3/Hailuo 3.0), kling (3.0), veo (3.1), wan (2.2)
     """
     m = model.lower().strip()
-    # 检测未收录的未来大版本（如 kling_4.0 / veo_4 / minimax_h4 / seedance_3 / sora_3），强制触发联网保鲜提醒
-    known_future_miss = bool(re.search(r"(seedance[_ ]?[3-9]|kling[_ ]?[4-9]|veo[_ ]?[4-9]|(?:minimax|hailuo)[_ ]?h[4-9]|\bh[4-9]\b|wan[_ ]?[3-9]|sora)", m))
+    # 检测未收录的未来大版本或已下线产品（如 seedance_3 / kling_5 / veo_5 / minimax_h4 / wan_3 / sora）
+    known_future_miss = bool(re.search(r"(seedance[_ ]?[3-9]|kling[_ ]?[5-9]|veo[_ ]?[5-9]|(?:minimax|hailuo)[_ ]?h[4-9]|\bh[4-9]\b|wan[_ ]?[3-9]|sora)", m))
     if known_future_miss:
         shot_size = sanitize_visual_text(ir.get("shot_size", "medium shot"))
         angle = sanitize_visual_text(ir.get("camera_angle", "eye-level"))
@@ -338,7 +342,11 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "duration_auto_estimated": auto_dur,
                 "aspect_ratio": ar,
                 "freshness_required": True,
-                "freshness_warning": f"模型 '{model}' 为未收录的新版本或外部模型：请 AI 主动联网核验最新官方提示词语法、时长上限与音频支持，切勿硬套旧版规则。",
+                "freshness_warning": (
+                    "OpenAI Sora Web/App 已于 2026 年关停下线，建议改用 Kling 4.5 / Seedance 2.6 / Veo 4。"
+                    if "sora" in m
+                    else f"模型 '{model}' 为未收录的新版本或外部模型：请 AI 主动联网核验最新官方提示词语法、时长上限与音频支持，切勿硬套旧版规则。"
+                ),
             },
         }
     shot_size = sanitize_visual_text(ir.get("shot_size", "medium shot"))
@@ -427,17 +435,18 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             )
         else:
             mid = max(1, eff_dur // 2)
-            dial_seg = f' Character looks naturally and says clearly: "{dialogue}".' if dialogue else ""
+            # 官方最新规范：MiniMax H3 对白使用 <d>[Language] ...</d> 标签，双引号 "" 仅留给画面内文字
+            dial_seg = f" Character speaks naturally: <d>[Auto] {dialogue}</d>." if dialogue else ""
             timeline_str = (
                 f"[0–{mid}s] {subject} establishes posture and initiates movement: {action}. "
                 f"[{mid}–{eff_dur}s] Action completes with realistic physical weight and natural micro-expression.{dial_seg}"
             )
         prompt = (
             f"{ref_setup}"
-            f"Scene: {shot_size} in {env}, {lighting}, {medium}.\n"
-            f"Timeline: {timeline_str}\n"
-            f"Camera: {move}. {pacing_str}\n"
-            f"Audio: {ambient}. {_music_clause(music_policy, 'minimax')}"
+            f"integrated_multimodal_description: {shot_size} in {env}, {lighting}, {medium}. "
+            f"Timeline: {timeline_str} Camera: {move}. {pacing_str}\n"
+            f"overall_soundscape: {ambient}\n"
+            f"non_diegetic_music: {_music_clause(music_policy, 'minimax')}"
         )
         return {
             "model": "minimax_h3",
@@ -445,9 +454,11 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "references": refs},
         }
 
-    # 3. Kling 3.0 (单次最长 15s，支持最多 6 镜原生多镜 + 音色 + 独立负向词)
+    # 3. Kling 3.0 (15s) / Kling 4.5 Preview (2026-12-14 发布，3–45s)
     if "kling" in m:
-        dur_info = _apply_duration_limit(dur, "kling_3.0", auto_dur)
+        is_v45 = any(t in m for t in ("4.5", "4_5", "4.0", "4_0", "latest"))
+        kling_id = "kling_4.5" if is_v45 else "kling_3.0"
+        dur_info = _apply_duration_limit(dur, kling_id, auto_dur)
         eff_dur = dur_info["duration_sec"]
         speaker = f"@{ir.get('speaker_tag', 'Lead')}"
         dial_phrase = f' {speaker} says in a {voice_style}: "{dialogue}"' if dialogue else ""
@@ -461,15 +472,17 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             f"Audio: {ambient}. {_music_clause(music_policy, 'kling')}"
         )
         return {
-            "model": "kling_3.0",
+            "model": kling_id,
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
             "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
         }
 
-    # 4. Google Veo 3.1 (单次最长 8s，五段式 + Audio/SFX + 时间戳多镜 + flf2v 首尾帧)
+    # 4. Google Veo 3.1 (4/6/8s) / Veo 4 (2026-04 发布，10–30s)
     if "veo" in m:
-        dur_info = _apply_duration_limit(dur, "veo_3.1", auto_dur)
+        is_v4 = any(t in m for t in ("4", "latest")) and "3.1" not in m
+        veo_id = "veo_4" if is_v4 else "veo_3.1"
+        dur_info = _apply_duration_limit(dur, veo_id, auto_dur)
         if mode == "flf2v":
             dial_phrase = f' Audio: The character speaks, "{dialogue}".' if dialogue else f" Audio: {ambient}."
             prompt = (
@@ -500,10 +513,23 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 f"Audio: {ambient}.{dial_part} {_music_clause(music_policy, 'veo')}"
             )
         return {
-            "model": "veo_3.1",
+            "model": veo_id,
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
             "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
+        }
+
+    # 5. Alibaba Wan 2.2 (本地开源静音) / Wan 2.7 (云端 API 2–15s) 或未知新模型保鲜提示
+    is_wan27 = "wan" in m and any(t in m for t in ("2.7", "2_7", "2.6", "2_6", "latest"))
+    if is_wan27:
+        dur_info = _apply_duration_limit(dur, "wan_2.7", auto_dur)
+        dial_part = f' Dialogue: "{dialogue}".' if dialogue else ""
+        prompt = f"{subject}, {action}. In {env}, {lighting}, {medium}. Camera movement: {move}. {pacing_str}{dial_part}"
+        return {
+            "model": "wan_2.7",
+            "prompt": _strip_mj_flags(prompt),
+            "negative_prompt": neg,
+            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar, "resolution": "1080p"},
         }
 
     # 5. Alibaba Wan 2.2 (开源静音视觉模型) 或未知新模型保鲜提示
@@ -649,19 +675,21 @@ def run_adapter_tests() -> bool:
     assert "--ar" not in flux_res["prompt"] and "8k" not in flux_res["prompt"].lower()
     assert "-10db" not in flux_res["prompt"].lower() and flux_res["api_params"]["recommended_cfg"] == 4.0
 
-    # 2. Midjourney v7: 含 --ar, --no, --exp, --v 7
-    mj_res = compile_image_prompt(sample_ir, "midjourney")
-    assert "--ar 16:9" in mj_res["prompt"] and "--exp 25" in mj_res["prompt"] and "--v 7" in mj_res["prompt"]
+    # 2. Midjourney V8.2 (默认) 与 V7 兼容: 含 --ar, --no, --exp
+    mj_v8 = compile_image_prompt(sample_ir, "midjourney")
+    assert "--ar 16:9" in mj_v8["prompt"] and "--exp 25" in mj_v8["prompt"] and "--v 8.2" in mj_v8["prompt"]
+    mj_res = compile_image_prompt(sample_ir, "midjourney_v7")
+    assert "--v 7" in mj_res["prompt"]
 
     # 3. Seedance 2.5: 显式 Subject 1, {"..."} 对白, No background music
     sd_res = compile_video_prompt(sample_ir, "seedance")
     assert "Subject 1" in sd_res["prompt"] and '{"Look at the frog!"}' in sd_res["prompt"]
     assert "No background music." in sd_res["prompt"]
 
-    # 4. MiniMax H3: 全模态 Scene / Timeline / Camera / Audio / Non-diegetic music: N/A
+    # 4. MiniMax H3: 官方全模态 integrated_multimodal_description / overall_soundscape / non_diegetic_music + <d> 对白
     mm_res = compile_video_prompt(sample_ir, "minimax_h3")
-    assert "Timeline:" in mm_res["prompt"] and "Non-diegetic music: N/A." in mm_res["prompt"]
-    assert "8k" not in mm_res["prompt"].lower()
+    assert "integrated_multimodal_description:" in mm_res["prompt"] and "<d>[Auto] Look at the frog!</d>" in mm_res["prompt"]
+    assert "non_diegetic_music:" in mm_res["prompt"] and "8k" not in mm_res["prompt"].lower()
 
     # 5. Kling 3.0: [Shot 1 ...], voice_style, 独立 negative_prompt
     kl_res = compile_video_prompt(sample_ir, "kling")

@@ -40,17 +40,21 @@ except ImportError:
 
 # 各模型中文友好名与一句人话定位（用于 ZPD 卡片解释）
 _MODEL_LABELS = {
-    "flux": "FLUX（自然语言写实强，别加 --ar 参数）",
-    "midjourney_v7": "Midjourney v7（氛围感与艺术风格最强）",
-    "nano_banana": "Gemini Image / Nano Banana（对话式精修与角色一致）",
+    "flux": "FLUX.2 / FLUX 3（自然语言写实与文字强，别加 --ar 参数）",
+    "midjourney_v7": "Midjourney V7（氛围感强，兼容旧工作流）",
+    "midjourney_v8.2": "Midjourney V8.2（默认推荐：原生 2K HD，更精准遵循指令）",
+    "nano_banana": "Gemini Nano Banana 3 / 2.1（对话精修、透明通道与角色一致）",
     "gpt_image": "GPT-Image（空间位置和文字排版理解准）",
-    "seedance_2.0": "ByteDance Seedance 2.0（单次最长 15s，多图引用 @Image1 最稳）",
-    "seedance_2.5": "ByteDance Seedance 2.5（单次最长 30s，多图引用 @Image1 + 长镜最稳）",
-    "seedance_2.6": "ByteDance Seedance 2.6（单次最长 45s，支持最多 70 参考资产 + 高动态动作）",
-    "minimax_h3": "MiniMax H3 / 海螺 3.0（单次 4–15s 全模态时间线 + 细腻微表情与物理）",
-    "kling_3.0": "Kling 3.0（单次最长 15s，物理动作扎实，原生支持最多 6 镜切镜）",
-    "veo_3.1": "Google Veo 3.1（单次最长 8s，画质与声音同步极强，支持时间戳多镜）",
-    "wan_2.2": "Alibaba Wan 2.2（单次约 5–8s，开源本地可控，无声画面，需后期配音）",
+    "seedance_2.0": "ByteDance Seedance 2.0（单次最长 15s，多图引用 @Image1）",
+    "seedance_2.5": "ByteDance Seedance 2.5（单次最长 30s，长镜与运镜稳）",
+    "seedance_2.6": "ByteDance Seedance 2.6（最新旗舰：FORCE 基准 4–30s，高动态动作 + 原生 4K）",
+    "minimax_h3": "MiniMax H3 / 海螺 3.0（单次 4–15s，用 <d> 标签写对白，H4 尚未发布）",
+    "kling_3.0": "Kling 3.0（单次最长 15s，物理扎实，原生 ≤6 镜切镜）",
+    "kling_4.5": "Kling 4.5 Preview（最新旗舰：2026-12-14 发布，3–45s + 多语种音画）",
+    "veo_3.1": "Google Veo 3.1（4/6/8s，画质与声场同步极强）",
+    "veo_4": "Google Veo 4（最新旗舰：10–30s，超长时空一致与原生音画）",
+    "wan_2.2": "Alibaba Wan 2.2（本地开源无声，约 5–8s，CFG=3.5）",
+    "wan_2.7": "Alibaba Wan 2.7（云端 API：2–15s，720p/1080p 多参考与首尾帧）",
 }
 
 

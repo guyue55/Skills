@@ -207,6 +207,7 @@ python3 skills/topic-ai-video-creative-engine/scripts/director_audit_gate.py \
 *   📖 **小白到进阶零黑话避坑手册 (ZPD)**：[`references/15_zpd_creator_quickstart_and_pitfalls.md`](references/15_zpd_creator_quickstart_and_pitfalls.md)
 *   📖 **2026 黄金样片提示词库 (Golden Few-Shot)**：[`references/16_golden_prompt_examples_2026.md`](references/16_golden_prompt_examples_2026.md)
 *   📖 **跨镜连贯性、物理因果律与冷门实战技巧**：[`references/17_continuity_causality_and_pro_tricks.md`](references/17_continuity_causality_and_pro_tricks.md)
+*   📖 **主动调研与活技能自适应扩展协议 (deep-research + guyue + ZPD)**：[`references/18_adaptive_research_and_extension_protocol.md`](references/18_adaptive_research_and_extension_protocol.md)
 *   📖 **动作力学与三层特效**：[`references/04_action_kinetics_and_vfx.md`](references/04_action_kinetics_and_vfx.md)
 *   📖 **FACS 微表情与眼神轨迹**：[`references/05_facs_acting_and_micro_expressions.md`](references/05_facs_acting_and_micro_expressions.md)
 *   📖 **音频混音与 Voice ID 矩阵**：[`references/06_audio_mixing_and_voice_matrix.md`](references/06_audio_mixing_and_voice_matrix.md)

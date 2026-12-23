@@ -83,7 +83,7 @@ def _apply_duration_limit(requested_dur: int, model_key: str, auto_estimated: bo
     cap = MODEL_MAX_DURATION_SEC.get(model_key, 15)
     effective = max(1, min(requested_dur, cap))
     warning = (
-        f"你要求的 {requested_dur}s 超过 {model_key} 单次上限 {cap}s，已按 {cap}s 配置（建议拆成多镜拼接，或长镜改用 Seedance 2.5 最高 30s）。"
+        f"你要求的 {requested_dur}s 超过 {model_key} 单次上限 {cap}s，已按 {cap}s 配置（建议拆成多镜拼接，或改用 Kling 4.5 最高 45s）。"
         if requested_dur > cap else ""
     )
     return {
@@ -464,12 +464,13 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 f"[0–{mid}s] {subject} establishes posture and initiates movement: {action}. "
                 f"[{mid}–{eff_dur}s] Action completes with realistic physical weight and natural micro-expression.{dial_seg}"
             )
+        music_val = re.sub(r"^non-diegetic music:\s*", "", _music_clause(music_policy, "minimax"), flags=re.IGNORECASE)
         prompt = (
             f"{ref_setup}"
             f"integrated_multimodal_description: {shot_size} in {env}, {lighting}, {medium}. "
             f"Timeline: {timeline_str} Camera: {move}. {pacing_str}\n"
             f"overall_soundscape: {ambient}\n"
-            f"non_diegetic_music: {_music_clause(music_policy, 'minimax')}"
+            f"non_diegetic_music: {music_val}"
         )
         return {
             "model": "minimax_h3",

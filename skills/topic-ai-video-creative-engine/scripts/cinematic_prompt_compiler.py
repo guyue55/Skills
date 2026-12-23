@@ -75,6 +75,51 @@ def auto_route_model(ir: Dict[str, Any]) -> str:
     return "wan"
 
 
+def validate_ir(ir: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Neuro-Symbolic 确定性 IR 校验门禁：
+    在交给目标模型适配器编译前，拦截缺失必填字段、劣化废词、工程混音污染与模式冲突，
+    并返回结构化 errors/warnings 供上层 AI Agent 触发自愈修正循环。
+    """
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    for field_name in ("subject", "action", "environment"):
+        if not str(ir.get(field_name, "")).strip():
+            errors.append(f"缺少必填语义字段 '{field_name}'（应由 AI 根据剧情动态填充具体描述）。")
+
+    ar = str(ir.get("aspect_ratio", "16:9")).strip()
+    if ar not in {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}:
+        warnings.append(f"画幅比例 '{ar}' 非主流标准，建议改为 16:9 / 9:16 / 1:1。")
+
+    dur = ir.get("duration_sec", 5)
+    try:
+        dur_int = int(dur)
+        if dur_int < 1 or dur_int > 30:
+            errors.append(f"duration_sec={dur_int} 超出主流视频模型单次生成边界 (1–30s)。")
+    except (TypeError, ValueError):
+        errors.append(f"duration_sec='{dur}' 必须为整数秒。")
+
+    mode = str(ir.get("mode", "t2v")).lower().strip()
+    refs = ir.get("reference_assets") or []
+    if mode in {"i2v", "r2v", "flf2v"} and not refs:
+        warnings.append(f"当前 mode='{mode}' 未提供 reference_assets（如 @Image 1），建议先生成定妆图/首帧再锚定。")
+
+    joined_text = " ".join([
+        str(ir.get("subject", "")),
+        str(ir.get("action", "")),
+        str(ir.get("environment", "")),
+        str(ir.get("lighting", "")),
+    ]).lower()
+    for bad in ("8k", "masterpiece", "hyper-detailed", "unreal engine 5"):
+        if bad in joined_text:
+            warnings.append(f"检测到劣化废词 '{bad}'，适配器将自动清洗，建议上层 AI 改为具体光学/材质描写。")
+    if "db" in joined_text and ("-10db" in joined_text or "轨道" in joined_text):
+        warnings.append("检测到工程混音参数混入画面字段，适配器将自动剥离至独立工程轨。")
+
+    return {"valid": len(errors) == 0, "errors": errors, "warnings": warnings}
+
+
 class CinematicPromptCompiler:
     """统一中间层 -> 多模型适配器编译器"""
 
@@ -222,6 +267,7 @@ def main():
     parser.add_argument("--music-policy", choices=["none", "ambient_only", "cinematic_score"], default="none", help="音乐策略")
     parser.add_argument("--ref", action="append", default=[], help="多模态参考资产标记 (如 @Image 1)")
     parser.add_argument("--multi-shot", action="store_true", help="将 JSON 分镜列表编译为原生多镜头提示词 (Kling 3.0 / Veo 3.1 / Seedance 2.5)")
+    parser.add_argument("--validate-only", action="store_true", help="仅执行 Neuro-Symbolic IR Schema 校验并输出自愈反馈 JSON")
     parser.add_argument("--json", action="store_true", help="专家视图：以结构化 JSON 输出")
 
     args = parser.parse_args()
@@ -265,6 +311,19 @@ def main():
                 "music_policy": args.music_policy,
             })
         ]
+
+    # 确定性 IR 校验门禁（Neuro-Symbolic 反馈闭环）
+    validations = [validate_ir(ir) for ir in ir_list]
+    has_errors = any(not v["valid"] for v in validations)
+    if args.validate_only:
+        print(json.dumps(validations if len(validations) > 1 else validations[0], ensure_ascii=False, indent=2))
+        sys.exit(0 if not has_errors else 1)
+    if has_errors:
+        print(json.dumps({"status": "validation_failed", "details": validations}, ensure_ascii=False, indent=2), file=sys.stderr)
+        sys.exit(1)
+    for idx, v in enumerate(validations):
+        for w in v["warnings"]:
+            print(f"⚠️ [IR 校验提醒 #{idx+1}] {w}", file=sys.stderr)
 
     # 原生多镜头编排模式
     if args.multi_shot:

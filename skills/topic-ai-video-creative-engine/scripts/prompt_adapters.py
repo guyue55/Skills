@@ -94,10 +94,20 @@ def _normalize_camera_motion_en(camera_movement: str) -> str:
     return "dynamic cinematic camera movement"
 
 
-def _shorten_for_midjourney(text: str, max_words: int = 55) -> str:
-    """精简描述词数以保持 Midjourney v7 前排核心 token 权重"""
-    words = text.split()
-    return text if len(words) <= max_words else " ".join(words[:max_words]).rstrip(",.")
+def _shorten_for_midjourney(text: str, max_words: int = 75) -> str:
+    """按完整短语边界精简词数，杜绝半截句子（如 'across the'）"""
+    if len(text.split()) <= max_words:
+        return text
+    segments = [s.strip() for s in text.split(",") if s.strip()]
+    kept: List[str] = []
+    word_count = 0
+    for seg in segments:
+        seg_words = len(seg.split())
+        if word_count + seg_words > max_words and kept:
+            break
+        kept.append(seg)
+        word_count += seg_words
+    return ", ".join(kept)
 
 
 def _music_clause(music_policy: str, label: str = "no_music") -> str:
@@ -138,8 +148,9 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
     refs: List[str] = ir.get("reference_assets", [])
 
     if "midjourney" in m or m == "mj":
+        # 将 medium（画风媒介）前置到 optics 之前，确保截断时优先保住艺术风格
         core = _shorten_for_midjourney(
-            f"{shot_size}, {angle}, {subject}, {action}, {env}, {lighting}, {optics}, {medium}"
+            f"{shot_size}, {angle}, {medium}, {subject}, {action}, {env}, {lighting}, {optics}"
         )
         no_clause = f" --no {neg}" if neg else ""
         exp_val = ir.get("mj_exp")

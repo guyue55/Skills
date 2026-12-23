@@ -267,6 +267,8 @@ def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
         lines.append(f"   - ⚠️ 时长提醒：{vparams['duration_warning']}")
     if vparams.get("freshness_required"):
         lines.append(f"   - 🌐 保鲜提醒：{vparams['freshness_warning']}")
+    for pw in vparams.get("preflight_warnings", []):
+        lines.append(f"   - 🛡️ {pw}")
     if any(k in vid.get("prompt", "") for k in ("180-degree axis", "previous frame", "Continuity lock:", "screen-")):
         lines.append("   - 🔗 连贯性已启用：剪辑时记得配合 **30° 角度差法则** 和 **J-Cut/L-Cut（声音提前/延后 0.5–1.5s）** 让衔接更丝滑。")
     if vid["model"] == "wan_2.2":

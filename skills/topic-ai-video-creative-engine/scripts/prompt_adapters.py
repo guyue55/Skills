@@ -427,9 +427,10 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         raw_dur = ir.get("duration_sec")
         auto_dur = raw_dur is None or isinstance(raw_dur, bool) or str(raw_dur).strip() in ("", "0", "auto")
         dur = estimate_optimal_duration(ir) if auto_dur else _safe_int(raw_dur, default=estimate_optimal_duration(ir), lo=1, hi=60)
+        prompt_out = _strip_mj_flags(f"{shot_size}, {angle}, {move}. {subject}, {action}, {env}. {lighting}, {medium}. {_pacing_clause(pacing)}")
         return {
             "model": m,
-            "prompt": _strip_mj_flags(f"{shot_size}, {angle}, {move}. {subject}, {action}, {env}. {lighting}, {medium}. {_pacing_clause(pacing)}"),
+            "prompt": prompt_out,
             "negative_prompt": neg,
             "api_params": {
                 "mode": (ir.get("mode") or "t2v").lower().strip(),
@@ -443,6 +444,13 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                     "OpenAI Sora Web/App 已于 2026 年关停下线，建议改用 Kling 4.5 / Seedance 2.6 / Veo 4。"
                     if "sora" in m
                     else f"模型 '{model}' 为未收录的新版本或外部模型：请 AI 主动联网核验最新官方提示词语法、时长上限与音频支持，切勿硬套旧版规则。"
+                ),
+                **_preflight_field(
+                    f"{subject} {action} {env} {lighting} {medium} {prompt_out}",
+                    dur,
+                    ir.get("timeline_beats") if isinstance(ir.get("timeline_beats"), list) else [],
+                    pacing,
+                    bool(sanitize_visual_text(ir.get("continuity_lock") or "")),
                 ),
             },
         }
@@ -503,7 +511,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 # 顶部一次锚定场景与主体，避免每拍重复堆叠稀释动作密度
                 anchor = f"Scene: {shot_size}, {angle}. {subj_label} inside {env}.\n"
                 shot_text = anchor + "\n".join(
-                    f"{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s: {sanitize_visual_text(b.get('action', action))}."
+                    f"{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s: {sanitize_visual_text(b.get('action', action)).rstrip('.')}."
                     for b in beats
                 ) + dial_phrase
             else:
@@ -521,7 +529,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 # 顶部一次锚定场景与主体，每拍保留明确起止秒数并保留对白
                 anchor = f"Scene: {shot_size}, {angle}, {move}. {subj_label} inside {env}.\n"
                 shot_text = anchor + " ".join(
-                    f"{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s: {sanitize_visual_text(b.get('action', action))}."
+                    f"{_safe_int(b.get('start'), 0, 0, eff_dur)}-{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s: {sanitize_visual_text(b.get('action', action)).rstrip('.')}."
                     for b in beats
                 ) + dial_phrase
             else:
@@ -720,11 +728,12 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     if not is_known_wan:
         # 不静默吞掉未知模型：显式标记需上层 AI 主动联网核验最新官方语法与时长上限
         dur_info = _apply_duration_limit(dur, "wan_2.2", auto_dur)
+        prompt_out = _strip_mj_flags(
+            f"{shot_size}, {angle}, {move}. {subject}, {action}, {env}. {lighting}, {medium}. {pacing_str}"
+        )
         return {
             "model": m or "unknown_model",
-            "prompt": _strip_mj_flags(
-                f"{shot_size}, {angle}, {move}. {subject}, {action}, {env}. {lighting}, {medium}. {pacing_str}"
-            ),
+            "prompt": prompt_out,
             "negative_prompt": neg,
             "api_params": {
                 "mode": mode,
@@ -733,6 +742,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "aspect_ratio": ar,
                 "freshness_required": True,
                 "freshness_warning": f"模型 '{model}' 不在已收录列表中：请 AI 主动联网核验该模型最新官方提示词语法、时长上限与音频支持，切勿硬套旧规则。",
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt_out}", dur_info["duration_sec"], beats, pacing, has_clock),
             },
         }
 
@@ -763,6 +773,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "lightx2v_lora_note": "若使用加速 LoRA (4-8步)，CFG 设为 1.0，此时 negative_prompt 不生效",
             "audio_note": "Wan 2.2 本地版为无声视觉模型，若有对白请后期用口型/配音工具合成",
             "recommended_pipeline": "FLUX_to_Wan_I2V",
+            **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing, has_clock),
         },
     }
 
@@ -917,8 +928,23 @@ def run_adapter_tests() -> bool:
     assert any("IMAX" in w for w in pw), f"expected IMAX warning, got {pw}"
     assert any("节奏预警" in w for w in pw), f"expected pacing warning, got {pw}"
     assert any("一致性预警" in w for w in pw), f"expected continuity warning, got {pw}"
+    # 10. 传入 continuity_lock 后一致性预警应消除，且 seedance_2.6 beats 无双句号并保留对白
+    sd26_locked = compile_video_prompt({
+        **sample_ir,
+        "duration_sec": 6,
+        "pacing": "fast",
+        "camera_movement": "whip-pan",
+        "continuity_lock": "fixed stone colonnade, all pillars stay in constant positions",
+        "timeline_beats": [
+            {"start": 0, "end": 3, "action": "sprints across bridge."},
+            {"start": 3, "end": 6, "action": "blocks strike."},
+        ],
+    }, "seedance_2.6")
+    assert ".." not in sd26_locked["prompt"], f"unexpected double dot in {sd26_locked['prompt']}"
+    assert 'Look at the frog!' in sd26_locked["prompt"]
+    assert not any("一致性预警" in w for w in sd26_locked["api_params"].get("preflight_warnings", []))
 
-    print("✅ [prompt_adapters v2.0] 全部 9 项 2026 官方标准单元测试通过！")
+    print("✅ [prompt_adapters v2.0] 全部 10 项 2026 官方标准单元测试通过！")
     return True
 
 

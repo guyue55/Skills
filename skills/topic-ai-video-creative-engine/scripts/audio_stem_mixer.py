@@ -14,6 +14,7 @@
 """
 
 import argparse
+import shlex
 import sys
 from pathlib import Path
 
@@ -43,29 +44,36 @@ class AudioStemMixer:
         self.ducking_depth_db = ducking_depth_db
         self.native_audio_attenuation_db = native_audio_attenuation_db
 
-    def generate_ffmpeg_command(self) -> str:
-        """生成带侧链动态闪避与 EBU R128 响度归一化的单行 ffmpeg 完整命令"""
-        # 计算 sidechaincompress 参数
-        # threshold: -28dB 约为 0.0398 线性值
+    def generate_ffmpeg_command(self, has_native_audio: bool = True) -> str:
+        """生成带侧链动态闪避与 EBU R128 响度归一化的安全 ffmpeg 命令（全路径 shlex.quote 防注入）"""
         threshold_linear = 0.0398
         ratio = 5.0
         attack_ms = 25
         release_ms = 350
 
-        filter_complex = (
-            f"[2:a]volume={self.ducking_depth_db}dB[bgm_base]; "
-            f"[bgm_base][1:a]sidechaincompress=threshold={threshold_linear}:ratio={ratio}:attack={attack_ms}:release={release_ms}[ducked_bgm]; "
-            f"[0:a]volume={self.native_audio_attenuation_db}dB[native_subtle]; "
-            f"[1:a][ducked_bgm][3:a][native_subtle]amix=inputs=4:duration=first:dropout_transition=2[mixed_stems]; "
-            f"[mixed_stems]loudnorm=I={self.target_lufs}:TP=-1.0:LRA=11.0:print_format=summary[loudnorm_master]"
-        )
+        if has_native_audio:
+            filter_complex = (
+                f"[2:a]volume={self.ducking_depth_db}dB[bgm_base]; "
+                f"[bgm_base][1:a]sidechaincompress=threshold={threshold_linear}:ratio={ratio}:attack={attack_ms}:release={release_ms}[ducked_bgm]; "
+                f"[0:a]volume={self.native_audio_attenuation_db}dB[native_subtle]; "
+                f"[1:a][ducked_bgm][3:a][native_subtle]amix=inputs=4:duration=first:dropout_transition=2[mixed_stems]; "
+                f"[mixed_stems]loudnorm=I={self.target_lufs}:TP=-1.0:LRA=11.0:print_format=summary[loudnorm_master]"
+            )
+        else:
+            # 适配无原生音轨视频（如本地 Wan 2.2 输出）
+            filter_complex = (
+                f"[2:a]volume={self.ducking_depth_db}dB[bgm_base]; "
+                f"[bgm_base][1:a]sidechaincompress=threshold={threshold_linear}:ratio={ratio}:attack={attack_ms}:release={release_ms}[ducked_bgm]; "
+                f"[1:a][ducked_bgm][3:a]amix=inputs=3:duration=first:dropout_transition=2[mixed_stems]; "
+                f"[mixed_stems]loudnorm=I={self.target_lufs}:TP=-1.0:LRA=11.0:print_format=summary[loudnorm_master]"
+            )
 
-        cmd = (
-            f"ffmpeg -y -i {self.video} -i {self.dialogue} -i {self.bgm} -i {self.sfx} "
-            f"-filter_complex \"{filter_complex}\" "
-            f"-map 0:v -map \"[loudnorm_master]\" -c:v copy -c:a aac -b:a 320k {self.output}"
+        return (
+            f"ffmpeg -y -i {shlex.quote(self.video)} -i {shlex.quote(self.dialogue)} "
+            f"-i {shlex.quote(self.bgm)} -i {shlex.quote(self.sfx)} "
+            f"-filter_complex {shlex.quote(filter_complex)} "
+            f"-map 0:v -map '[loudnorm_master]' -c:v copy -c:a aac -b:a 320k {shlex.quote(self.output)}"
         )
-        return cmd
 
     def generate_spec_summary(self) -> str:
         """输出混音工程技术指标摘要"""
@@ -89,6 +97,7 @@ def main():
     parser.add_argument("--sfx", "-s", default="sfx_a4.wav", help="A4 音效音频轨")
     parser.add_argument("--output", "-o", default="master_output.mp4", help="最终交付母带文件名")
     parser.add_argument("--lufs", type=float, default=-16.0, help="EBU R128 目标响度 (默认 -16.0)")
+    parser.add_argument("--no-native-audio", action="store_true", help="输入视频无原生音轨时使用（如本地 Wan 2.2）")
 
     args = parser.parse_args()
 
@@ -104,7 +113,7 @@ def main():
     print(mixer.generate_spec_summary())
     print("\n🚀 【生成的 FFmpeg 物理执行命令】:")
     print("=" * 60)
-    print(mixer.generate_ffmpeg_command())
+    print(mixer.generate_ffmpeg_command(has_native_audio=not args.no_native_audio))
     print("=" * 60)
 
 

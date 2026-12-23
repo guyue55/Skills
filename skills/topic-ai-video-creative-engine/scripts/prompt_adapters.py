@@ -54,26 +54,54 @@ _MINIMAX_CAMERA_MAP = [
 ]
 
 
+def _safe_int(val: Any, default: int, lo: int, hi: int) -> int:
+    """安全转换整数并钳制在合法区间（排除 bool）"""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        return max(lo, min(hi, int(round(float(val)))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _format_mmss(seconds: int) -> str:
+    """将秒数格式化为合法 MM:SS（如 65 -> 01:05）"""
+    s = max(0, seconds)
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def _escape_dialogue(text: str) -> str:
+    """清理台词内未转义的双引号，避免破坏对白语法"""
+    return (text or "").strip().replace('"', "'")
+
+
 def sanitize_visual_text(text: str) -> str:
     """清洗视觉文本中的劣化废词、工程混音参数，并将工程光学词转为画面物理描述"""
     if not text:
         return ""
-    cleaned = text
+    cleaned = str(text)
     for pat, repl in _PARAM_TRANSLATIONS.items():
         cleaned = re.sub(pat, repl, cleaned, flags=re.IGNORECASE)
     for pat in _BUZZWORD_PATTERNS + _ENGINEERING_NOISE_PATTERNS:
         cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE)
+    # 合并因多个同义词命中导致的相邻重复短语
+    for repl in _PARAM_TRANSLATIONS.values():
+        cleaned = re.sub(rf"({re.escape(repl)})(\s*,?\s*\1)+", r"\1", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s{2,}", " ", cleaned)
     cleaned = re.sub(r",\s*,+", ",", cleaned)
     return cleaned.strip(" ,.;")
 
 
 def _strip_mj_flags(text: str) -> str:
-    """剥离 `--ar`、`--v`、`--style`、`--exp` 等 Midjourney 后缀参数并清理残留标点与空格"""
-    stripped = re.sub(r"--[a-zA-Z0-9_-]+(?:\s+[^\s,.;-]+)?", "", text)
+    """剥离独立 `--ar`/`--v`/`--style`/`--exp`/`--no` 参数并清理残留标点（不误删 well--known）"""
+    # 先移除 `--no ...` 直到下一个 `--` 参数或句末
+    stripped = re.sub(r"(?:^|\s)--no\b[^-]*", " ", text)
+    # 再移除其余独立 `--flag [value]`（前置必须是空白或行首）
+    stripped = re.sub(r"(?:^|\s)--[a-zA-Z0-9_-]+(?:\s+[^\s,.;-]+)?", " ", stripped)
     stripped = re.sub(r",\s*,+", ",", stripped)
     stripped = re.sub(r"\s{2,}", " ", stripped)
     stripped = re.sub(r"\s+([,.;])", r"\1", stripped)
+    stripped = re.sub(r":\s*,", ":", stripped)
     return stripped.strip(" ,")
 
 
@@ -111,13 +139,13 @@ def _shorten_for_midjourney(text: str, max_words: int = 75) -> str:
 
 
 def _music_clause(music_policy: str, label: str = "no_music") -> str:
-    """按音乐策略输出官方推荐的显式约束语"""
+    """按音乐策略输出官方推荐的显式约束语（未知值安全回退至无配乐）"""
     p = (music_policy or "none").lower().strip()
-    if p == "none":
-        return "Non-diegetic music: N/A." if label == "minimax" else "No background music."
     if p == "ambient_only":
         return "Ambient atmosphere only, no musical score."
-    return "Subtle cinematic underscore matching the emotional arc."
+    if p == "cinematic_score":
+        return "Subtle cinematic underscore matching the emotional arc."
+    return "Non-diegetic music: N/A." if label == "minimax" else "No background music."
 
 
 def _wan_safe_resolution(ar: str) -> str:
@@ -144,17 +172,24 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
     optics = sanitize_visual_text(ir.get("optics", ""))
     medium = sanitize_visual_text(ir.get("medium", ""))
     neg = sanitize_visual_text(ir.get("negative_constraints", ""))
-    ar = ir.get("aspect_ratio", "16:9")
-    refs: List[str] = ir.get("reference_assets", [])
+    ar = ir.get("aspect_ratio", "16:9") or "16:9"
+    raw_refs = ir.get("reference_assets")
+    refs: List[str] = [str(r) for r in raw_refs if r] if isinstance(raw_refs, list) else []
 
     if "midjourney" in m or m == "mj":
-        # 将 medium（画风媒介）前置到 optics 之前，确保截断时优先保住艺术风格
-        core = _shorten_for_midjourney(
-            f"{shot_size}, {angle}, {medium}, {subject}, {action}, {env}, {lighting}, {optics}"
-        )
+        # 将 medium（画风媒介）前置到 optics 之前，并过滤空字段避免多余逗号
+        parts = [p for p in (shot_size, angle, medium, subject, action, env, lighting, optics) if p]
+        core = _shorten_for_midjourney(", ".join(parts))
         no_clause = f" --no {neg}" if neg else ""
-        exp_val = ir.get("mj_exp")
-        exp_clause = f" --exp {int(exp_val)}" if exp_val is not None else ""
+        exp_raw = ir.get("mj_exp")
+        exp_clause = ""
+        if exp_raw is not None:
+            try:
+                if not isinstance(exp_raw, bool):
+                    exp_val = max(0, min(100, int(round(float(exp_raw)))))
+                    exp_clause = f" --exp {exp_val}"
+            except (TypeError, ValueError):
+                exp_clause = ""
         prompt = f"{core} --ar {ar} --style raw{exp_clause}{no_clause} --v 7"
         return {
             "model": "midjourney_v7",
@@ -215,15 +250,17 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     optics = sanitize_visual_text(ir.get("optics", ""))
     medium = sanitize_visual_text(ir.get("medium", ""))
     neg = sanitize_visual_text(ir.get("negative_constraints", ""))
-    ar = ir.get("aspect_ratio", "16:9")
-    dur = int(ir.get("duration_sec", 5))
-    dialogue = (ir.get("dialogue") or "").strip()
+    ar = ir.get("aspect_ratio", "16:9") or "16:9"
+    dur = _safe_int(ir.get("duration_sec"), default=5, lo=1, hi=30)
+    dialogue = _escape_dialogue(ir.get("dialogue") or "")
     voice_style = sanitize_visual_text(ir.get("voice_style", "natural clear voice"))
     ambient = sanitize_visual_text(ir.get("ambient_audio", "natural room tone matching the scene"))
-    refs: List[str] = ir.get("reference_assets", [])
+    raw_refs = ir.get("reference_assets")
+    refs: List[str] = [str(r) for r in raw_refs if r] if isinstance(raw_refs, list) else []
     mode = (ir.get("mode") or ("r2v" if refs else "t2v")).lower().strip()
     music_policy = ir.get("music_policy", "none")
-    beats: List[Dict[str, Any]] = ir.get("timeline_beats", [])
+    raw_beats = ir.get("timeline_beats")
+    beats: List[Dict[str, Any]] = [b for b in raw_beats if isinstance(b, dict)] if isinstance(raw_beats, list) else []
 
     # 1. ByteDance Seedance 2.0 / 2.5
     if "seedance" in m:
@@ -241,15 +278,18 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
 
         if beats:
             shot_text = " ".join(
-                f"Shot {i+1}: {sanitize_visual_text(b.get('action', action))}" for i, b in enumerate(beats)
+                f"Shot {i+1}: {shot_size}, {angle}. {subj_label}, {sanitize_visual_text(b.get('action', action))} inside {env}."
+                for i, b in enumerate(beats)
             )
         else:
             shot_text = f"Shot 1: {shot_size}, {angle}, {move}. {subj_label}, {action} inside {env}.{dial_phrase}"
 
         prefix = (" ".join(ref_lines) + "\n") if ref_lines else ""
+        style_items = [x for x in (lighting, optics, medium) if x]
+        style_line = f"Style: {', '.join(style_items)}.\n" if style_items else ""
         prompt = (
             f"{prefix}{shot_text}\n"
-            f"Style: {lighting}, {optics}, {medium}.\n"
+            f"{style_line}"
             f"Audio: {ambient}. {_music_clause(music_policy, 'seedance')}"
         )
         return {
@@ -318,11 +358,13 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         elif beats:
             lines = []
             for b in beats:
-                s, e = int(b.get("start", 0)), int(b.get("end", 2))
+                s = _safe_int(b.get("start"), 0, 0, 600)
+                e = _safe_int(b.get("end"), s + 2, s + 1, 600)
                 b_act = sanitize_visual_text(b.get("action", action))
                 b_sfx = sanitize_visual_text(b.get("sfx", ""))
                 sfx_part = f" SFX: {b_sfx}." if b_sfx else ""
-                lines.append(f"[{s:02d}:00-{e:02d}:00] {b_act}.{sfx_part}")
+                lines.append(f"[{_format_mmss(s)}-{_format_mmss(e)}] {b_act}.{sfx_part}")
+            lines.append(_music_clause(music_policy, "veo"))
             prompt = "\n".join(lines)
         else:
             veo_action = action
@@ -345,10 +387,12 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
     # 5. Alibaba Wan 2.2 (开源静音视觉模型：I2V 不重复外观、CFG=3.5、16 倍数分辨率、4n+1 帧)
     lip_cue = " Opens mouth naturally with subtle lip movements as if speaking." if dialogue else ""
     if mode == "i2v":
-        # I2V 黄金法则：不重复描述参考图中已有静止外观，仅描述随时间的变化
-        prompt = f"{action}.{lip_cue} Camera movement: {move}."
+        core_act = f"{action}." if action else "Subtle natural motion and breathing."
+        prompt = f"{core_act}{lip_cue} Camera movement: {move}."
     else:
-        prompt = f"{subject}, {action}.{lip_cue} {lighting}, {medium}. Camera movement: {move}."
+        lead = ", ".join(x for x in (subject, action) if x)
+        style_tail = ", ".join(x for x in (lighting, medium) if x)
+        prompt = f"{lead}.{lip_cue} {style_tail}. Camera movement: {move}."
 
     safe_res = _wan_safe_resolution(ar)
     safe_frames = _wan_safe_frames(dur)
@@ -371,18 +415,22 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
 
 def compile_multi_shot(irs: List[Dict[str, Any]], model: str = "kling") -> Dict[str, Any]:
     """原生多镜头序列编译（支持 Kling 3.0 ≤6镜 / Veo 3.1 时间戳 / Seedance 2.5 Shot N）"""
+    import sys
     m = model.lower().strip()
-    shots = irs[:6]
+    valid_irs = [x for x in irs if isinstance(x, dict)]
+    if len(valid_irs) > 6:
+        print(f"⚠️ [compile_multi_shot] 输入共 {len(valid_irs)} 镜，已按官方上限截取前 6 镜。", file=sys.stderr)
+    shots = valid_irs[:6]
     if "veo" in m:
         t = 0
         lines = []
-        for i, ir in enumerate(shots):
-            d = max(1, int(ir.get("duration_sec", 2)))
+        for ir in shots:
+            d = _safe_int(ir.get("duration_sec"), 2, 1, 15)
             act = sanitize_visual_text(ir.get("action", ""))
             sz = sanitize_visual_text(ir.get("shot_size", "medium shot"))
             amb = sanitize_visual_text(ir.get("ambient_audio", ""))
             sfx = f" SFX: {amb}." if amb else ""
-            lines.append(f"[00:{t:02d}-00:{t+d:02d}] {sz}. {act}.{sfx}")
+            lines.append(f"[{_format_mmss(t)}-{_format_mmss(t+d)}] {sz}. {act}.{sfx}")
             t += d
         return {"model": "veo_3.1_multishot", "prompt": "\n".join(lines), "total_duration_sec": t}
 
@@ -391,7 +439,7 @@ def compile_multi_shot(irs: List[Dict[str, Any]], model: str = "kling") -> Dict[
         for i, ir in enumerate(shots):
             sz = sanitize_visual_text(ir.get("shot_size", "medium shot"))
             act = sanitize_visual_text(ir.get("action", ""))
-            dial = (ir.get("dialogue") or "").strip()
+            dial = _escape_dialogue(ir.get("dialogue") or "")
             dial_str = f' Says: {{"{dial}"}}.' if dial else ""
             lines.append(f"Shot {i+1}: {sz}. {act}.{dial_str}")
         return {"model": "seedance_2.5_multishot", "prompt": "\n".join(lines)}
@@ -399,11 +447,11 @@ def compile_multi_shot(irs: List[Dict[str, Any]], model: str = "kling") -> Dict[
     # 默认: Kling 3.0 Custom Multi-Shot (最多 6 镜)
     lines = []
     for i, ir in enumerate(shots):
-        d = max(2, int(ir.get("duration_sec", 3)))
+        d = _safe_int(ir.get("duration_sec"), 3, 2, 15)
         sz = sanitize_visual_text(ir.get("shot_size", "medium shot"))
         subj = sanitize_visual_text(ir.get("subject", "character"))
         act = sanitize_visual_text(ir.get("action", ""))
-        dial = (ir.get("dialogue") or "").strip()
+        dial = _escape_dialogue(ir.get("dialogue") or "")
         vstyle = sanitize_visual_text(ir.get("voice_style", "natural voice"))
         dial_str = f' Says in a {vstyle}: "{dial}"' if dial else ""
         lines.append(f"[Shot {i+1} ({d}s): {sz}] {subj}, {act}.{dial_str}")

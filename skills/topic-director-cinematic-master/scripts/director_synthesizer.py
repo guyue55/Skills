@@ -89,7 +89,7 @@ PRESET_SCENES: Dict[str, Dict[str, Any]] = {
         "blend": "naoko_yamada_kyoto_bokeh_intimacy",
         "recommended_video": "minimax_h3",
         "recommended_image": "nano_banana",
-        "why": "90cm 幼童平视 + 柔和奶油光影，MiniMax H3 擅长微表情与自然动作，声音细腻治愈。",
+        "why": "60cm 幼童平视 + 柔和奶油光影，MiniMax H3 擅长微表情与自然动作，声音细腻治愈。",
     },
     "vertical_drama": {
         "label": "抖音/红果 9:16 爆款短剧",
@@ -117,15 +117,15 @@ PRESET_SCENES: Dict[str, Dict[str, Any]] = {
     },
     "wuxia_martial": {
         "label": "热血武侠 / 江湖对决",
-        "archetype": "tsui_hark_new_wuxia",
-        "blend": "johnnie_to_milkyway",
+        "archetype": "tsui_hark_fantasy",
+        "blend": "johnnie_to_noir",
         "recommended_video": "kling",
         "recommended_image": "midjourney",
         "why": "凌厉凌空身法 + 银河几何站位，Kling 3.0 物理布料与肢体碰撞表现扎实。",
     },
     "product_ad": {
         "label": "产品商业广告 / 质感展示",
-        "archetype": "denis_villeneuve_brutalist_sci_fi",
+        "archetype": "villeneuve_monumental_minimalism",
         "blend": None,
         "recommended_video": "minimax_h3",
         "recommended_image": "flux",
@@ -168,6 +168,8 @@ def resolve_archetype(key: str) -> Dict[str, Any]:
     if not key:
         return dict(_GENERIC_FALLBACK)
     norm_key = key.lower().strip()
+    if not norm_key:
+        return dict(_GENERIC_FALLBACK)
     if norm_key in ALL_DIRECTOR_ARCHETYPES:
         return ALL_DIRECTOR_ARCHETYPES[norm_key]
     if norm_key in ALIAS_MAPPING:
@@ -175,13 +177,14 @@ def resolve_archetype(key: str) -> Dict[str, Any]:
         if target_id in ALL_DIRECTOR_ARCHETYPES:
             return ALL_DIRECTOR_ARCHETYPES[target_id]
 
-    # 1. 子串直匹配
-    for k, v in ALL_DIRECTOR_ARCHETYPES.items():
-        if norm_key in k or k in norm_key or norm_key in v["name"].lower():
-            return v
+    # 1. 子串直匹配（仅限长度 >= 4 的非短词，防止 'art'/'red' 等短词误命中）
+    if len(norm_key) >= 4:
+        for k, v in ALL_DIRECTOR_ARCHETYPES.items():
+            if norm_key in k or k in norm_key or norm_key in v["name"].lower():
+                return v
 
     # 2. 分词 Overlap 匹配 (如 spiderman_fpv_swing -> spiderman_fpv_swinging)
-    tokens = [t for t in norm_key.replace("-", "_").split("_") if len(t) >= 3]
+    tokens = [t for t in norm_key.replace("-", "_").split("_") if len(t) >= 4]
     if tokens:
         best_k, best_score = None, 0
         for k, v in ALL_DIRECTOR_ARCHETYPES.items():
@@ -398,7 +401,7 @@ def generate_action_breakdown(title: str, archetype_key: str, character_pair: st
 
     if any(k in cat_text for k in ["儿童", "治愈", "日常", "家庭", "幼童", "布鲁伊", "山田"]):
         beats = [
-            ("1. 注意力萌发与微表情起势", "角色视线被眼前事物吸引，眼帘轻眨，指尖或脚尖先于身体做出试探性微动（90cm 平视亲切感）。"),
+            ("1. 注意力萌发与微表情起势", "角色视线被眼前事物吸引，眼帘轻眨，指尖或脚尖先于身体做出试探性微动（60cm 平视亲切感）。"),
             ("2. 重心偏移与小步靠近", "身体前倾试探，保持柔和的次级动态（发丝/衣角轻晃），无任何夸张机械僵硬感。"),
             ("3. 接触交互与触觉反馈", "手掌/道具产生轻柔的接触微形变，伴随清脆柔和的环境音效与温暖自然光斑。"),
             ("4. 情绪共鸣与微反应", "嘴角微扬或双颊鼓起，呼吸节奏平缓温暖，眼神传递出真实童真与陪伴感。"),
@@ -453,19 +456,30 @@ def generate_shooting_script(title: str, archetype_key: str, scene_desc: str, bl
 
 def audit_text_quality(text: str) -> Dict[str, Any]:
     """静态审计剧本文本中的空洞文学描述与劣质 AI 废词"""
+    import re as _re
     banned_literary_phrases = [
         "打得难解难分", "十分紧张", "不可开交", "痛得大叫", "非常厉害",
         "恐怖如斯", "天地变色", "绝世高手", "气势如虹", "大惊失色",
     ]
-    banned_buzzwords = ["8k", "masterpiece", "hyper-detailed", "unreal engine 5", "photorealistic"]
+    banned_buzzwords = [
+        r"\b8k\b", r"\bmasterpiece\b", r"\bhyper-?detailed\b",
+        r"\bunreal engine 5\b", r"\bphotorealistic\b",
+    ]
     issues = []
     lower_text = text.lower()
+    if not lower_text.strip():
+        return {"score": 0, "rating": "C级 (空文本)", "issues": ["输入文本为空，无法审计。"], "is_valid": False}
     for phrase in banned_literary_phrases:
         if phrase in text:
             issues.append(f"发现空泛文学修饰词 '{phrase}'，缺乏具体物理动作、机位或微表情支撑。")
-    for bw in banned_buzzwords:
-        if bw in lower_text:
-            issues.append(f"发现现代模型劣化废词 '{bw}'，易引发塑料感或过拟合伪影，请替换为具体光学/材质描述。")
+    for pat in banned_buzzwords:
+        # 跳过如 "not 8k" / "no masterpiece" 的否定语境
+        for m in _re.finditer(pat, lower_text):
+            prefix = lower_text[max(0, m.start() - 6):m.start()]
+            if _re.search(r"\b(no|not)\s+$", prefix):
+                continue
+            issues.append(f"发现现代模型劣化废词 '{m.group(0)}'，易引发塑料感或过拟合伪影，请替换为具体光学/材质描述。")
+            break
 
     cinematic_keywords = [
         "特写", "全景", "中景", "推镜头", "仰拍", "俯拍", "慢动作", "光影", "景深",
@@ -475,9 +489,10 @@ def audit_text_quality(text: str) -> Dict[str, Any]:
     if not any(kw in lower_text for kw in cinematic_keywords):
         issues.append("文本缺乏摄影机调度（景别、机位、运镜）或物理视觉细节。")
 
-    score = max(0, 100 - len(issues) * 20)
+    has_cinematic = any(kw in lower_text for kw in cinematic_keywords)
+    score = max(0, 100 - len(issues) * 25 - (10 if not has_cinematic else 0))
     rating = "S级 (工业级导演视听)" if score >= 90 else ("A级 (良好标准)" if score >= 70 else "C级 (需重构为导演视角)")
-    return {"score": score, "rating": rating, "issues": issues, "is_valid": score >= 70}
+    return {"score": score, "rating": rating, "issues": issues, "is_valid": score >= 70 and has_cinematic}
 
 
 def compile_director_system_prompt(role_name: str, archetype_key: str, blend_key: Optional[str] = None) -> str:
@@ -537,7 +552,7 @@ def run_self_tests() -> bool:
 
     print("  🧪 [Self-Test] 4/6 测试分类动作拆解（幼童治愈不出现残剑插青砖）...")
     act_kids = generate_action_breakdown("搭积木", "joe_brumm_bluey_family", "宝宝与爸爸")
-    assert "残剑" not in act_kids and "90cm" in act_kids
+    assert "残剑" not in act_kids and "60cm" in act_kids
 
     print("  🧪 [Self-Test] 5/6 测试 XML 编译与拍摄脚本输出...")
     xml_p = compile_director_system_prompt("现代动画导演", "arcane", "mielgo")

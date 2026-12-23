@@ -60,9 +60,13 @@ def auto_route_model(ir: Dict[str, Any]) -> str:
         str(ir.get("shot_size", "")),
         str(ir.get("camera_movement", "")),
     ]).lower()
-    refs = ir.get("reference_assets", [])
+    refs = ir.get("reference_assets") or []
     dialogue = (ir.get("dialogue") or "").strip()
-    dur = int(ir.get("duration_sec", 5))
+    raw_dur = ir.get("duration_sec", 5)
+    try:
+        dur = 5 if isinstance(raw_dur, bool) or raw_dur is None else int(raw_dur)
+    except (TypeError, ValueError):
+        dur = 5
 
     if refs or dur > 15 or any(k in text for k in ["武打", "对拆", "combat", "choreography", "multi-character"]):
         return "seedance"
@@ -84,6 +88,10 @@ def validate_ir(ir: Dict[str, Any]) -> Dict[str, Any]:
     errors: List[str] = []
     warnings: List[str] = []
 
+    import re as _re
+    if not isinstance(ir, dict):
+        return {"valid": False, "errors": [f"IR 必须为 JSON 对象 (dict)，当前类型为 {type(ir).__name__}。"], "warnings": []}
+
     for field_name in ("subject", "action", "environment"):
         if not str(ir.get(field_name, "")).strip():
             errors.append(f"缺少必填语义字段 '{field_name}'（应由 AI 根据剧情动态填充具体描述）。")
@@ -93,14 +101,18 @@ def validate_ir(ir: Dict[str, Any]) -> Dict[str, Any]:
         warnings.append(f"画幅比例 '{ar}' 非主流标准，建议改为 16:9 / 9:16 / 1:1。")
 
     dur = ir.get("duration_sec", 5)
-    try:
-        dur_int = int(dur)
-        if dur_int < 1 or dur_int > 30:
-            errors.append(f"duration_sec={dur_int} 超出主流视频模型单次生成边界 (1–30s)。")
-    except (TypeError, ValueError):
-        errors.append(f"duration_sec='{dur}' 必须为整数秒。")
+    if isinstance(dur, bool) or not isinstance(dur, int):
+        errors.append(f"duration_sec='{dur}' 必须为整数秒（不可为布尔值或小数）。")
+    elif dur < 1 or dur > 30:
+        errors.append(f"duration_sec={dur} 超出主流视频模型单次生成边界 (1–30s)。")
 
     mode = str(ir.get("mode", "t2v")).lower().strip()
+    if mode not in {"t2v", "i2v", "flf2v", "r2v"}:
+        errors.append(f"mode='{mode}' 不合法，仅支持 t2v / i2v / flf2v / r2v。")
+    mp = str(ir.get("music_policy", "none")).lower().strip()
+    if mp not in {"none", "ambient_only", "cinematic_score"}:
+        warnings.append(f"music_policy='{mp}' 非标准值，将默认按 'none'（无配乐）处理。")
+
     refs = ir.get("reference_assets") or []
     if mode in {"i2v", "r2v", "flf2v"} and not refs:
         warnings.append(f"当前 mode='{mode}' 未提供 reference_assets（如 @Image 1），建议先生成定妆图/首帧再锚定。")
@@ -114,7 +126,7 @@ def validate_ir(ir: Dict[str, Any]) -> Dict[str, Any]:
     for bad in ("8k", "masterpiece", "hyper-detailed", "unreal engine 5"):
         if bad in joined_text:
             warnings.append(f"检测到劣化废词 '{bad}'，适配器将自动清洗，建议上层 AI 改为具体光学/材质描写。")
-    if "db" in joined_text and ("-10db" in joined_text or "轨道" in joined_text):
+    if _re.search(r"-?\d+\s*dB|A\d\s*轨道|侧链闪避", joined_text, flags=_re.IGNORECASE):
         warnings.append("检测到工程混音参数混入画面字段，适配器将自动剥离至独立工程轨。")
 
     return {"valid": len(errors) == 0, "errors": errors, "warnings": warnings}
@@ -278,14 +290,17 @@ def main():
     blend = args.blend
     video_model = args.model
     image_model = args.image_model
-    if args.preset and args.preset in PRESET_SCENES:
-        p = PRESET_SCENES[args.preset]
-        director = p["archetype"]
-        blend = p["blend"]
-        if video_model == "auto":
-            video_model = p["recommended_video"]
-        image_model = p["recommended_image"]
-        preset_tip = p["why"]
+    if args.preset:
+        if args.preset in PRESET_SCENES:
+            p = PRESET_SCENES[args.preset]
+            director = p["archetype"]
+            blend = p["blend"]
+            if video_model == "auto":
+                video_model = p["recommended_video"]
+            image_model = p["recommended_image"]
+            preset_tip = p["why"]
+        else:
+            print(f"⚠️ [Warning] 未找到预设 '{args.preset}'，可用预设：{', '.join(PRESET_SCENES.keys()) or '当前离线模式不可用'}。", file=sys.stderr)
 
     compiler = CinematicPromptCompiler(
         primary_director=director,
@@ -295,9 +310,22 @@ def main():
     )
 
     if args.ir_json:
-        with open(args.ir_json, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-        ir_list: List[Dict[str, Any]] = raw if isinstance(raw, list) else [raw]
+        try:
+            with open(args.ir_json, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+        except (OSError, json.JSONDecodeError) as exc:
+            print(json.dumps({"status": "io_error", "error": str(exc)}, ensure_ascii=False, indent=2), file=sys.stderr)
+            sys.exit(1)
+        if isinstance(raw, list):
+            if not raw:
+                print(json.dumps({"status": "validation_failed", "error": "IR JSON 列表为空，无分镜可编译。"}, ensure_ascii=False, indent=2), file=sys.stderr)
+                sys.exit(1)
+            ir_list: List[Dict[str, Any]] = raw
+        elif isinstance(raw, dict):
+            ir_list = [raw]
+        else:
+            print(json.dumps({"status": "validation_failed", "error": f"IR JSON 顶层必须为对象或列表，当前为 {type(raw).__name__}。"}, ensure_ascii=False, indent=2), file=sys.stderr)
+            sys.exit(1)
     else:
         ir_list = [
             compiler.build_ir_from_args({

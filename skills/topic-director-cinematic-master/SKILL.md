@@ -132,20 +132,20 @@ description: "影视视听与导演级全流程创作大师工坊。深度融合
 # 1. 查看 11 大系 120 个流派清单
 python3 skills/topic-director-cinematic-master/scripts/director_synthesizer.py --mode list
 
-# 2. 生成五栏工业级分镜表 (单流派)
+# 2. 生成六栏工业级分镜表 (单流派)
 python3 skills/topic-director-cinematic-master/scripts/director_synthesizer.py --mode storyboard --archetype chris_sanders_wild_robot_impressionism --title "森林漫步" --desc "机甲大个子小心翼翼护送初生小雁穿越秋日丛林"
 
 # 3. 跨界双流派融合分镜生成 (荒野机器人 × 山田尚子京阿尼散景微动作)
 python3 skills/topic-director-cinematic-master/scripts/director_synthesizer.py --mode storyboard --archetype chris_sanders_wild_robot_impressionism --blend naoko_yamada_kyoto_bokeh_intimacy --title "晨光中的第一步" --desc "小雁在晨光露珠中怯生生地挪动脚蹼并贴在机械手指上"
 
-# 4. 生成硬核武术动作六步拆解
-python3 skills/topic-director-cinematic-master/scripts/director_synthesizer.py --mode action --archetype shaw_lau_kar_leung --title "客栈夺命棍" --characters "少林武僧 vs 蒙面刺客"
+# 4. 生成动作力学拍点拆解（参数名为 --chars）
+python3 skills/topic-director-cinematic-master/scripts/director_synthesizer.py --mode action --archetype shaw_lau_kar_leung --title "客栈夺命棍" --chars "少林武僧 vs 蒙面刺客"
 
 # 5. 编译输出标准 XML 导演级 Agent Prompt
 python3 skills/topic-director-cinematic-master/scripts/director_synthesizer.py --mode compile --archetype tian_xiaopeng_deep_sea_particle_ink --blend makoto_shinkai_hdr_hyper_light --role "光影粒子水墨总导演"
 
-# 6. 静态体检文本质量（揪出文学化虚假描述）
-python3 skills/topic-director-cinematic-master/scripts/director_synthesizer.py --mode audit --desc "主角和反派打得难解难分，场面十分紧张！"
+# 6. 静态体检文本质量（参数名为 --text，揪出文学化虚假描述与劣化废词）
+python3 skills/topic-director-cinematic-master/scripts/director_synthesizer.py --mode audit --text "主角和反派打得难解难分，场面十分紧张！"
 ```
 
 ---

@@ -142,11 +142,11 @@ python3 skills/topic-ai-video-creative-engine/scripts/cinematic_prompt_compiler.
 # 3. 多模型方言适配器独立自测 (对齐 2026 官方标准：FLUX/MJ v7/NanoBanana + Seedance 2.5/MiniMax H3/Kling 3.0/Veo 3.1/Wan 2.2)
 python3 skills/topic-ai-video-creative-engine/scripts/prompt_adapters.py
 
-# 3. 四轨音频混音与动态闪避配置器
+# 4. 四轨音频混音与动态闪避配置器
 python3 skills/topic-ai-video-creative-engine/scripts/audio_stem_mixer.py \
     --video video.mp4 --dialogue a1.wav --bgm a3.wav --sfx a4.wav --output master.mp4 --lufs -16.0
 
-# 4. 导演 Agent 8 维度全景质检探针 (含防魔改真值对账)
+# 5. 导演 Agent 8 维度全景质检探针 (含防魔改真值对账)
 python3 skills/topic-ai-video-creative-engine/scripts/director_audit_gate.py \
     --prompt "待质检的提示词文本"
 ```

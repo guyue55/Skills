@@ -175,7 +175,7 @@ python3 skills/topic-ai-video-creative-engine/scripts/director_audit_gate.py \
 
 ```
 【第 1 段 · 画质基准与视觉风格】
-8K IMAX, 35mm film stock, organic film grain, realistic skin texture, 【美学融合: 70% 徐克新派武侠风格，高速凌厉切镜，飘逸威亚反重力飞旋，三层复合剑气光效 × 30% 杜琪峰银河暗黑风格，严格几何三角站位对峙，深焦大景深】。
+large-format 70mm, 35mm film stock, organic film grain, realistic skin texture, 【美学融合: 70% 徐克新派武侠风格，高速凌厉切镜，飘逸威亚反重力飞旋，三层复合剑气光效 × 30% 杜琪峰银河暗黑风格，严格几何三角站位对峙，深焦大景深】。
 
 【第 2 段 · 角色资产四层复合外貌锁】
 【主体】林风 (CHAR_001), 20岁东方青年剑客微骨感冷峻面容, 身着玄黑缎面紧袖劲装配暗金护腕, 周身环绕0.5米微波等离子透明光晕, 右眉尾浅白伤疤，右手握持断裂的混沌断剑。

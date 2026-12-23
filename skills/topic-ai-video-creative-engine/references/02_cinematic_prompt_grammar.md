@@ -10,7 +10,7 @@ AI 视频模型是无状态概率预测引擎，**单个镜头提示词绝不能
 
 ```
 【第 1 段 · 画质基准与视觉风格】 (Visual Style & Quality Preset)
- ➔ 8K IMAX, 35mm film grain, 180° shutter motion blur, realistic skin pores, fine vellus hair, zero plastic sheen, cinematic lighting, [美学流派与Blend融合比例].
+ ➔ large-format 70mm, 35mm film grain, natural 180-degree motion blur, realistic skin pores, fine vellus hair, zero plastic sheen, cinematic lighting, [美学流派与Blend融合比例].
 
 【第 2 段 · 角色资产四层复合外貌锁】 (4-Layer Character Anchor)
  ➔ [主体角色名/@ID], [第1层: 视觉生理年龄段与骨相衰老特征], [第2层: 当前社会阶层身份与服饰剪裁], [第3层: 修为气场光流与神态心智], [第4层: 不可逆生理印记与专属信物].

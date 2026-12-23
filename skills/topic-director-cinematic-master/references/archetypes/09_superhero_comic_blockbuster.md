@@ -13,7 +13,7 @@
   - **微战损写实质感**：装甲拉丝边缘带有空气动力学摩擦刮痕、弹坑与高温灼烧熏黑，拒绝廉价塑料 CG 感。
 - **构图与运镜**：机位伴随掌心炮后坐力短促震颤，穿梭低空音爆追随运镜。
 - **微表情与表演**：托尼·斯塔克式自信且略带紧绷的眼神，下颌咬肌微动，单侧嘴角上扬。
-- **AI Prompt 核心词**：`Jon Favreau Iron Man heavy industrial aesthetic, realistic titanium alloy armor with micro-scratches and battle-damage, glowing blue Arc Reactor, floating holographic HUD overlay reflecting in protagonist's eyes inside helmet, 8k IMAX cinematic texture.`
+- **AI Prompt 核心词**：`Jon Favreau Iron Man heavy industrial aesthetic, realistic titanium alloy armor with micro-scratches and battle-damage, glowing blue Arc Reactor, floating holographic HUD overlay reflecting in protagonist's eyes inside helmet, large-format 70mm cinematic texture.`
 
 ---
 
@@ -78,7 +78,7 @@
   - **高空杂技式肢体柔韧力学**：空中 360 度转体射出蛛丝、单臂借力反曲折叠、反重力倒吊定格。
 - **构图与运镜**：广角镜头捕捉纽约黄昏天际线与玻璃幕墙折射出倒影。
 - **微表情与表演**：面具白眼机械放大缩小表现情绪，摘下面具后少年脸庞上的伤痕与责任重担。
-- **AI Prompt 核心词**：`Spider-Man cinematic web-swinging, exhilarating first-person FPV dive through skyscrapers, golden sunset reflections on glass towers, spider-sense bullet time, acrobatic fluid physics, red and blue textured suit details, IMAX scale.`
+- **AI Prompt 核心词**：`Spider-Man cinematic web-swinging, exhilarating first-person FPV dive through skyscrapers, golden sunset reflections on glass towers, spider-sense bullet time, acrobatic fluid physics, red and blue textured suit details, massive ultra-wide cinematic scale.`
 
 ---
 
@@ -139,7 +139,7 @@
 - **代表作品**：《蚁人 1~3》
 - **美学与分镜 DNA**：
   - **宏观与微观瞬间动量守恒切换 (Macro-to-Micro Momentum Flux)**：角色在正常体型与亚毫米微观体型之间毫秒级切换，缩小瞬间保留原生物理动量，造成击穿防弹玻璃与掀翻重型卡车的力学反差。
-  - **日常物品的巨物压迫感 (Macro Lens Everyday Giants)**：将玩具火车、硬币、地板缝隙、蚂蚁触角以 IMAX 微距镜头拍摄，呈现为崇山峻岭与装甲巨兽。
+  - **日常物品的巨物压迫感 (Macro Lens Everyday Giants)**：将玩具火车、硬币、地板缝隙、蚂蚁触角以超大画幅微距镜头拍摄，呈现为崇山峻岭与装甲巨兽。
   - **次原子量子领域分形几何 (Quantum Realm Fractal Space)**：超现实生物发光微粒、分形几何晶体云海、时间与空间交织的液态光流。
 - **构图与运镜**：极速微距推进运镜 (Probe Lens Dive)，穿透锁孔、机械齿轮缝隙与微观电路板。
 - **微表情与表演**：极速变小过程中的眨眼与面部微肌肉紧绷、恢复巨化后的从容喘息。
@@ -195,7 +195,7 @@
   - **十戒环形灵能轨道打击 (Ten Rings Kinetic Energy Orbit)**：十枚神环在手臂与空间中高速自旋，释放出炽金色/深橙色灵能冲击波、锁链式飞掷与能量踏板凌空借力。
 - **构图与运镜**：横移长镜头无缝跟随行云流水的招式拆解，配合灵能光环的穿梭轨迹做 360 度俯冲环绕。
 - **微表情与表演**：下盘如老松扎根、双目沉静如古井、双手画圆发力时的内敛宗师气度。
-- **AI Prompt 核心词**：`Destin Daniel Cretton Shang-Chi martial arts cinematography, traditional Jackie Chan stunt team choreography in tight space, ten glowing golden mystic rings orbiting and firing kinetic blasts, graceful bamboo forest Tai Chi leaf swirl, IMAX scale.`
+- **AI Prompt 核心词**：`Destin Daniel Cretton Shang-Chi martial arts cinematography, traditional Jackie Chan stunt team choreography in tight space, ten glowing golden mystic rings orbiting and firing kinetic blasts, graceful bamboo forest Tai Chi leaf swirl, massive ultra-wide cinematic scale.`
 
 ---
 

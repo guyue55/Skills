@@ -9,7 +9,7 @@
 - **美学与分镜 DNA**：白衣染血、盘肠大战、极速变焦推镜头（Snap Zoom）直切面部、男色阳刚力量感、斜角俯仰大透视。
 - **动作力学**：短兵器近身肉搏、断肢重创、开膛破肚仍浴血力战、血浆喷溅与死战不退的悲壮气场。
 - **微表情与表演**：满脸血污、牙关咬碎、双目圆睁如怒目金刚、濒死时的狂笑与傲骨。
-- **AI Prompt 核心词**：`Chang Cheh style, blood-soaked white robes, intense violent wuxia, rapid snap zoom, 1970s Hong Kong cinema tone, dynamic muscle tension, brutal fight aftermath, vermilion blood splatters.`
+- **AI Prompt 核心词**：`Chang Cheh style, crimson-stained white robes, intense tragic wuxia, rapid snap zoom, 1970s Hong Kong cinema tone, dynamic muscle tension, gritty fight aftermath, bold vermilion ink-like accents.`
 
 ---
 

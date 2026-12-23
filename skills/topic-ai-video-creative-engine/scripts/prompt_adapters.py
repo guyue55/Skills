@@ -78,17 +78,35 @@ def _pacing_clause(pacing: str = "snappy") -> str:
     return "Crisp real-time pacing, no slow motion, brisk responsive motion, no sluggish drag."
 
 
-# 常见视频平台通用风控与版权拦截高危词表（命中仅做前置警告与替换建议，不硬删用户原意）
-_COPYRIGHT_IP_PATTERNS = [
-    (r"\b(imax|dolby(?:\s+vision|\s+atmos)?|panavision|red\s+v-raptor)\b", "商业院线/硬件商标词可能触发输出端版权审核，建议改用 generic cinematic / large-format anamorphic 描述。"),
-    (r"\b(marvel|avengers|iron\s*man|spider-?man|batman|superman|star\s*wars|lightsaber|jedi|darth\s*vader|harry\s*potter|hogwarts|lord\s+of\s+the\s+rings|balrog|disney|pixar|ghibli|miyazaki|naruto|one\s*piece|dragon\s*ball|genshin|transformers|gundam|godzilla)\b", "强版权 IP/角色/作品名极易触发版权拦截，请改用原创外形、材质与服化道描述。"),
-    (r"\b(plasma\s+(?:greatsword|sword|blade)|obsidian\s+(?:armor|battle\s+armor))\b", "高辨识度科幻兵器/战甲组合易撞车现有电影/游戏 IP（实测触发 Seedance 2.5 输出版权拦截），建议改用原创冷兵器或东/西方写意甲胄。"),
-    (r"(漫威|复仇者联盟|钢铁侠|蜘蛛侠|蝙蝠侠|超人|星球大战|光剑|黑武士|哈利波特|指环王|迪士尼|皮克斯|吉卜力|宫崎骏|火影忍者|海贼王|七龙珠|原神|变形金刚|高达|奥特曼|哥斯拉)", "强版权中文 IP/角色/作品名易触发版权拦截，请改用原创外形、材质与服化道描述。"),
+# 2026-12 主流视频模型审核严格度分级（soft-warning only，绝不硬拦或删改用户原意）
+MODEL_MODERATION_TIER: Dict[str, str] = {
+    "seedance_2.0": "strict",    # 多层输入/输出/音频版权与人脸分类器极严
+    "seedance_2.5": "strict",
+    "seedance_2.6": "strict",
+    "veo_3.1": "strict",         # 企业级最严（personGeneration / 儿童 / 公众人物 / 暴力）
+    "veo_4": "strict",
+    "kling_3.0": "moderate",     # 对风格化动作较宽容，主要卡强 IP / 重度血腥
+    "kling_4.5": "moderate",
+    "minimax_h3": "moderate",    # 物理冲突容忍度较高，卡 1026/1027 输入输出敏感
+    "wan_2.7": "moderate",       # 云端托管 API 合规层
+    "wan_2.2": "none",           # 本地开源权重无云端审查，跳过版权/商标噪音
+}
+
+# 严格档专属：商业院线商标与高辨识度科幻兵器组合（替换后画质等价、零损失）
+_STRICT_TRADEMARK_PATTERNS = [
+    (r"\b(imax|dolby(?:\s+vision|\s+atmos)?|panavision|red\s+v-raptor)\b", "商业院线/硬件商标词易触发版权审核或被平台忽略 → 可改用: large-format 70mm, ultra-wide cinematic framing, massive scale"),
+    (r"\b(plasma\s+(?:greatsword|sword|blade)|obsidian\s+(?:armor|battle\s+armor))\b", "高辨识度科幻兵器/战甲组合易撞车 IP（实测触发 Seedance 2.5 输出版权拦截）→ 可改用: forged steel greatsword glowing with pale cyan forge-light / dark bronze plate armor"),
 ]
+# 严格 + 中等档：强版权 IP 作品与角色名（中英文）
+_STRONG_IP_PATTERNS = [
+    (r"\b(marvel|avengers|iron\s*man|spider-?man|batman|superman|star\s*wars|lightsaber|jedi|darth\s*vader|harry\s*potter|hogwarts|lord\s+of\s+the\s+rings|balrog|disney|pixar|ghibli|miyazaki|naruto|one\s*piece|dragon\s*ball|genshin|transformers|gundam|godzilla)\b", "强版权 IP/角色/作品名易触发版权拦截 → 请改用原创外形、材质、年代与光影描述"),
+    (r"(漫威|复仇者联盟|钢铁侠|蜘蛛侠|蝙蝠侠|超人|星球大战|光剑|黑武士|哈利波特|指环王|迪士尼|皮克斯|吉卜力|宫崎骏|火影忍者|海贼王|七龙珠|原神|变形金刚|高达|奥特曼|哥斯拉)", "强版权中文 IP/角色/作品名易触发版权拦截 → 请改用原创外形、材质、年代与光影描述"),
+]
+# 严格 + 中等档：重度血腥与成人安全红线词（中英文）
 _SAFETY_MODERATION_PATTERNS = [
-    (r"\b(gore|gory|decapitat\w*|dismember\w*|behead\w*|blood\s+splatter|mutilat\w*|entrails|torture)\b", "重度血腥/肢解词汇易触发平台暴力拦截，建议改用 sparks / dust / shockwave / ink splash 等电影化冲击表现。"),
-    (r"\b(nsfw|nude|nudity|explicit\s+sex|erotic|porn\w*)\b", "成人/裸露敏感词易触发平台安全拦截，请移除或改为合规服饰描述。"),
-    (r"(斩首|断肢|肢解|开膛破肚|血肉横飞|酷刑|虐杀|裸体|全裸|色情|露点)", "重度血腥/裸露敏感词易触发平台安全拦截，建议改用火花/水墨/尘土冲击等电影化表达或合规服饰描述。"),
+    (r"\b(gore|gory|decapitat\w*|dismember\w*|behead\w*|blood\s+splatter|mutilat\w*|entrails|torture)\b", "重度血腥/肢解词汇易触发平台暴力拦截 → 可改用: sparks, shockwave, shattering debris, crimson ink-like accents"),
+    (r"\b(nsfw|nude|nudity|explicit\s+sex|erotic|porn\w*)\b", "成人/裸露敏感词易触发平台安全拦截 → 请移除或改为合规服饰与光影描述"),
+    (r"(斩首|断肢|肢解|开膛破肚|血肉横飞|酷刑|虐杀|裸体|全裸|色情|露点)", "重度血腥/裸露敏感词易触发平台安全拦截 → 可改用火花/水墨/尘土冲击等电影化表达或合规服饰描述"),
 ]
 
 
@@ -98,19 +116,30 @@ def check_moderation_risks(
     beats: List[Dict[str, Any]] | None = None,
     pacing: str = "snappy",
     has_continuity_lock: bool = False,
+    model_key: str = "",
 ) -> List[str]:
     """
-    通用风控、节奏密度与背景一致性前置体检：
-    1. 拦截常见商业商标 / 强版权 IP / 高危暴力色情词，提前给出替换建议；
-    2. 针对 fast/snappy 快节奏动作镜头，检测单拍平均时长过长（>2.2s），预警 AI 自动补慢动作；
-    3. 针对剧烈甩镜/环绕且未设置 continuity_lock 的镜头，预警背景建筑/柱子消失或浮现重绘。
+    按模型审核严格度分级的软预警体检（绝不硬阻断或删改用户原意）：
+    - none (wan_2.2 本地开源): 跳过全部云端版权/商标/安全词预警，仅保留节奏与一致性提醒；
+    - moderate (kling/minimax/wan_2.7): 仅预警强 IP 与重度血腥/成人词；
+    - strict (seedance/veo/未指定): 完整预警商标 + 高危组合 + 强 IP + 血腥/成人词，并附等价电影化替代词。
     """
     warnings: List[str] = []
     text = prompt_text or ""
-    for pat, msg in _COPYRIGHT_IP_PATTERNS + _SAFETY_MODERATION_PATTERNS:
-        m = re.search(pat, text, flags=re.IGNORECASE)
-        if m:
-            warnings.append(f"[风控预警] 命中 '{m.group(0)}'：{msg}")
+    tier = MODEL_MODERATION_TIER.get(model_key, "strict")
+
+    if tier != "none":
+        active_patterns = _STRONG_IP_PATTERNS + _SAFETY_MODERATION_PATTERNS
+        if tier == "strict":
+            active_patterns = _STRICT_TRADEMARK_PATTERNS + active_patterns
+        for pat, msg in active_patterns:
+            m = re.search(pat, text, flags=re.IGNORECASE)
+            if m:
+                warnings.append(f"[风控预警·{tier}] 命中 '{m.group(0)}'：{msg}")
+        if model_key.startswith("seedance") and warnings:
+            warnings.append("[排障提示] 若 Seedance 仍返回 OutputVideoSensitiveContentDetected，请留存 Request ID，尝试关闭 generate_audio=False 或改投 kling_4.5 / minimax_h3。")
+        elif model_key.startswith("veo") and re.search(r"\b(child|kid|toddler|baby|minor|celebrity)\b", text, flags=re.IGNORECASE):
+            warnings.append("[参数提示·Veo] 画面含儿童/人物，请核对 Vertex AI 的 personGeneration 设置（默认 allow_adult，儿童需项目白名单）。")
 
     p = (pacing or "snappy").lower().strip()
     if p == "fast" and duration_sec >= 8:
@@ -393,6 +422,7 @@ def _preflight_field(
     beats: List[Dict[str, Any]],
     pacing: str,
     has_continuity_lock: bool = False,
+    model_key: str = "",
 ) -> Dict[str, Any]:
     """统一生成可选 preflight_warnings 字段，避免在正常输出中塞入空列表"""
     warnings = check_moderation_risks(
@@ -401,6 +431,7 @@ def _preflight_field(
         beats=beats,
         pacing=pacing,
         has_continuity_lock=has_continuity_lock,
+        model_key=model_key,
     )
     return {"preflight_warnings": warnings} if warnings else {}
 
@@ -453,6 +484,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                     ir.get("timeline_beats") if isinstance(ir.get("timeline_beats"), list) else [],
                     pacing,
                     bool(sanitize_visual_text(ir.get("continuity_lock") or "")),
+                    model_key=m,
                 ),
             },
         }
@@ -552,6 +584,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             beats=beats,
             pacing=pacing,
             has_continuity_lock=has_clock,
+            model_key=model_id,
         )
         return {
             "model": model_id,
@@ -605,7 +638,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 **dur_info,
                 "aspect_ratio": ar,
                 "references": refs,
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock, "minimax_h3"),
             },
         }
 
@@ -643,7 +676,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "pacing": pacing,
                 **dur_info,
                 "aspect_ratio": ar,
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock, kling_id),
             },
         }
 
@@ -691,7 +724,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "pacing": pacing,
                 **dur_info,
                 "aspect_ratio": ar,
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing, has_clock),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing, has_clock, veo_id),
             },
         }
 
@@ -721,7 +754,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "aspect_ratio": ar,
                 "resolution": "1080p",
                 "references": refs,
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", eff_dur, beats, pacing, has_clock, "wan_2.7"),
             },
         }
 
@@ -744,7 +777,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 "aspect_ratio": ar,
                 "freshness_required": True,
                 "freshness_warning": f"模型 '{model}' 不在已收录列表中：请 AI 主动联网核验该模型最新官方提示词语法、时长上限与音频支持，切勿硬套旧规则。",
-                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt_out}", dur_info["duration_sec"], beats, pacing, has_clock),
+                **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt_out}", dur_info["duration_sec"], beats, pacing, has_clock, m),
             },
         }
 
@@ -775,7 +808,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             "lightx2v_lora_note": "若使用加速 LoRA (4-8步)，CFG 设为 1.0，此时 negative_prompt 不生效",
             "audio_note": "Wan 2.2 本地版为无声视觉模型，若有对白请后期用口型/配音工具合成",
             "recommended_pipeline": "FLUX_to_Wan_I2V",
-            **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing, has_clock),
+            **_preflight_field(f"{subject} {action} {env} {lighting} {optics} {medium} {prompt}", dur_info["duration_sec"], beats, pacing, has_clock, "wan_2.2"),
         },
     }
 
@@ -947,10 +980,17 @@ def run_adapter_tests() -> bool:
     assert not any("一致性预警" in w for w in sd26_locked["api_params"].get("preflight_warnings", []))
 
     # 11. 中文风控关键词覆盖测试
-    cn_risk = check_moderation_risks("一位手持光剑的战士在雨中血肉横飞地战斗")
+    cn_risk = check_moderation_risks("一位手持光剑的战士在雨中血肉横飞地战斗", model_key="seedance_2.5")
     assert any("光剑" in w for w in cn_risk) and any("血肉横飞" in w for w in cn_risk), f"unexpected cn warnings: {cn_risk}"
+    assert any("排障提示" in w for w in cn_risk), f"expected seedance tip in {cn_risk}"
 
-    print("✅ [prompt_adapters v2.0] 全部 11 项 2026 官方标准单元测试通过！")
+    # 12. 三档审核分级测试：strict 预警 IMAX / moderate 不预警 IMAX / none(wan_2.2) 跳过全部云端风控预警
+    assert any("IMAX" in w for w in check_moderation_risks("IMAX ancient bridge", model_key="seedance_2.5"))
+    assert not any("IMAX" in w for w in check_moderation_risks("IMAX ancient bridge", model_key="kling_4.5"))
+    assert not check_moderation_risks("IMAX blood splatter lightsaber", model_key="wan_2.2")
+    assert any("一致性预警" in w for w in check_moderation_risks("whip-pan shot", model_key="wan_2.2"))
+
+    print("✅ [prompt_adapters v2.0] 全部 12 项 2026 官方标准单元测试通过！")
     return True
 
 

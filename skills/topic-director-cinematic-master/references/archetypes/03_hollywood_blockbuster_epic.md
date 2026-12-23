@@ -6,10 +6,10 @@
 
 ## 1. 结构魔术师与非线性交响派 · 克里斯托弗·诺兰 (Christopher Nolan)
 - **标识代号**：`christopher_nolan_structure`
-- **美学与分镜 DNA**：IMAX 70mm 极高清画质、多重时间线平行交叉剪辑（Cross-cutting）、实拍物理重力倒转、低频管弦乐压迫倒计时（Shepard Tone）。
+- **美学与分镜 DNA**：large-format 70mm 超大画幅胶片质感、多重时间线平行交叉剪辑（Cross-cutting）、实拍物理重力倒转、低频管弦乐压迫倒计时（Shepard Tone）。
 - **构图与运镜**：极速旋转的摄影机、巨大城市折叠与引力弯曲、西装笔挺的主角在宏大物理规律面前的孤注一掷。
 - **微表情与表演**：冷静克制但眼底藏着狂执、指尖轻抚关键信物（陀螺/手表）、倒数计时下的决绝。
-- **AI Prompt 核心词**：`Christopher Nolan style, IMAX 70mm film still, time dilation cross-cutting, shifting gravity physics, massive bending architecture, desaturated crisp cinematic grading.`
+- **AI Prompt 核心词**：`Christopher Nolan style, large-format 70mm film still, time dilation cross-cutting, shifting gravity physics, massive bending architecture, desaturated crisp cinematic grading.`
 
 ---
 
@@ -27,7 +27,7 @@
 - **美学与分镜 DNA**：冷青色工业荧光与深蓝海水质感、重型机械液压臂与外骨骼机甲、无可挑剔的顶级 3D 景深穿透力。
 - **构图与运镜**：全景俯瞰重型工业基地、动态快速推轨跟拍水下推进器、金属碰撞的重压感。
 - **微表情与表演**：坚毅果决的下颌线、军人般的冷酷战术手势、战友生死关头的钢铁嘶吼。
-- **AI Prompt 核心词**：`James Cameron industrial aesthetic, heavy blue-lit hydraulics and titanium mech, bioluminescent deep ocean particles, hyper-detailed mechanical texture, IMAX 3D depth.`
+- **AI Prompt 核心词**：`James Cameron industrial aesthetic, heavy blue-lit hydraulics and titanium mech, bioluminescent deep ocean particles, intricate tactile mechanical texture, sweeping stereoscopic depth.`
 
 ---
 

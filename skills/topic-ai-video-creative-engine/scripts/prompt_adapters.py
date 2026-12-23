@@ -413,10 +413,12 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
         eff_dur = dur_info["duration_sec"]
         speaker = f"@{ir.get('speaker_tag', 'Lead')}"
         dial_phrase = f' {speaker} says in a {voice_style}: "{dialogue}"' if dialogue else ""
+        head = ", ".join(x for x in (subject, action) if x)
+        ctx = ", ".join(x for x in (env, lighting, optics, medium) if x)
         prompt = (
             f"[Shot 1 ({eff_dur}s): {shot_size}, {angle}] "
-            f"{subject}, {action}. "
-            f"{env}, {lighting}, {optics}, {medium}. "
+            f"{head}. "
+            f"{ctx}. "
             f"Camera movement: {move} (kept independent from complex body physics). {pacing_str}{dial_phrase} "
             f"Audio: {ambient}. {_music_clause(music_policy, 'kling')}"
         )
@@ -434,7 +436,7 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             dial_phrase = f' Audio: The character speaks, "{dialogue}".' if dialogue else f" Audio: {ambient}."
             prompt = (
                 f"The camera performs {move}, seamlessly transitioning from the starting frame to the ending frame. "
-                f"{action} in {env}, {lighting}, {medium}.{dial_phrase}"
+                f"{action} in {env}, {lighting}, {medium}. {pacing_str}{dial_phrase}"
             )
         elif beats:
             lines = []
@@ -445,24 +447,25 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
                 b_sfx = sanitize_visual_text(b.get("sfx", ""))
                 sfx_part = f" SFX: {b_sfx}." if b_sfx else ""
                 lines.append(f"[{_format_mmss(s)}-{_format_mmss(e)}] {b_act}.{sfx_part}")
-            lines.append(_music_clause(music_policy, "veo"))
+            lines.append(f"{pacing_str} {_music_clause(music_policy, 'veo')}")
             prompt = "\n".join(lines)
         else:
             veo_action = action
             for pat in _VEO_TEMPORAL_WORDS:
                 veo_action = re.sub(pat, "while", veo_action, flags=re.IGNORECASE)
             dial_part = f' Dialogue ({voice_style}): "{dialogue}".' if dialogue else ""
+            cam_part = ", ".join(x for x in (shot_size, angle, move, optics) if x)
+            style_part = ", ".join(x for x in (lighting, medium) if x)
             prompt = (
-                f"{shot_size}, {angle}, {move}, {optics}. "
-                f"{subject}. {veo_action}. "
-                f"In {env}. {lighting}, {medium}. "
+                f"{cam_part}. {subject}. {veo_action}. "
+                f"In {env}. {style_part}. {pacing_str} "
                 f"Audio: {ambient}.{dial_part} {_music_clause(music_policy, 'veo')}"
             )
         return {
             "model": "veo_3.1",
             "prompt": _strip_mj_flags(prompt),
             "negative_prompt": neg,
-            "api_params": {"mode": mode, **dur_info, "aspect_ratio": ar},
+            "api_params": {"mode": mode, "pacing": pacing, **dur_info, "aspect_ratio": ar},
         }
 
     # 5. Alibaba Wan 2.2 (开源静音视觉模型：单次约 5–8s、I2V 不重复外观、CFG=3.5、16 倍数分辨率、4n+1 帧)

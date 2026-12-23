@@ -270,6 +270,7 @@ def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
     if eng.get("music_policy", "none") == "none":
         lines.append("   - 已关闭模型自带配乐：出片后在剪辑软件里统一铺 BGM，多镜头拼接更和谐。")
     lines.append("   - 防变脸小窍门：连续生成超过 3~4 个镜头后，记得重新上传最开始的母版定妆图。")
+    lines.append("   - 出片翻车排查（变脸/慢吞吞/乱码/口型不齐）：详见 `references/15_zpd_creator_quickstart_and_pitfalls.md`。")
     lines.append("   - 需要查看底层参数/JSON？在命令末尾加上 `--json` 即可展开专家视图。\n")
     return "\n".join(lines)
 

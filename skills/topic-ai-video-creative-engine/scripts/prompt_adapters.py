@@ -247,9 +247,9 @@ def compile_image_prompt(ir: Dict[str, Any], model: str = "flux") -> Dict[str, A
     raw_refs = ir.get("reference_assets")
     refs: List[str] = [str(r) for r in raw_refs if r] if isinstance(raw_refs, list) else []
 
-    if "midjourney" in m or m == "mj":
-        # 默认使用 2026-12 主流 Midjourney V8.2（原生 2K HD），传入 v7/7 时兼容 V7
-        mj_ver = "7" if ("v7" in m or "7" in m) else "8.2"
+    if "midjourney" in m or m == "mj" or m.startswith(("mj_", "mj-")):
+        # 默认使用 2026-12 主流 Midjourney V8.2（原生 2K HD），仅显式 v7 时兼容 V7
+        mj_ver = "7" if re.search(r"(?:^|[_\-\s])v?7(?:$|[_\-\s\.])", m) else "8.2"
         parts = [p for p in (shot_size, angle, medium, subject, action, env, lighting, optics) if p]
         core = _shorten_for_midjourney(", ".join(parts))
         no_clause = f" --no {neg}" if neg else ""
@@ -429,10 +429,11 @@ def compile_video_prompt(ir: Dict[str, Any], model: str = "seedance") -> Dict[st
             if refs else ""
         )
         if beats:
+            dial_seg = f" Character speaks naturally: <d>[Auto] {dialogue}</d>." if dialogue else ""
             timeline_str = " ".join(
                 f"[{_safe_int(b.get('start'), 0, 0, eff_dur)}–{_safe_int(b.get('end'), eff_dur, 1, eff_dur)}s] {sanitize_visual_text(b.get('action', ''))}."
                 for b in beats
-            )
+            ) + dial_seg
         else:
             mid = max(1, eff_dur // 2)
             # 官方最新规范：MiniMax H3 对白使用 <d>[Language] ...</d> 标签，双引号 "" 仅留给画面内文字

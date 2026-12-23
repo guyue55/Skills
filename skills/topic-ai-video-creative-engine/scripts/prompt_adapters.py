@@ -95,7 +95,7 @@ MODEL_MODERATION_TIER: Dict[str, str] = {
 # 严格档专属：商业院线商标与高辨识度科幻兵器组合（替换后画质等价、零损失）
 _STRICT_TRADEMARK_PATTERNS = [
     (r"\b(imax|dolby(?:\s+vision|\s+atmos)?|panavision|red\s+v-raptor)\b", "商业院线/硬件商标词易触发版权审核或被平台忽略 → 可改用: large-format 70mm, ultra-wide cinematic framing, massive scale"),
-    (r"\b(plasma\s+(?:greatsword|sword|blade)|obsidian\s+(?:armor|battle\s+armor))\b", "高辨识度科幻兵器/战甲组合易撞车 IP（实测触发 Seedance 2.5 输出版权拦截）→ 可改用: forged steel greatsword glowing with pale cyan forge-light / dark bronze plate armor"),
+    (r"\b(plasma\s+(?:greatsword|sword|blade)|obsidian\s+(?:armor|battle\s+armor)|repulsor\w*)\b", "高辨识度科幻兵器/战甲特征词易撞车 IP（实测触发 Seedance 2.5 输出版权拦截）→ 可改用: rail-cannon / arc-pulse / forged steel blade / dark bronze plate armor"),
 ]
 # 严格 + 中等档：强版权 IP 作品与角色名（中英文）
 _STRONG_IP_PATTERNS = [

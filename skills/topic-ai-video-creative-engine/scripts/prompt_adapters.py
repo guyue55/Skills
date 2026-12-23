@@ -161,15 +161,26 @@ def check_moderation_risks(
 
 
 def _auto_scaffold_fast_beats(duration_sec: int, action: str) -> List[Dict[str, Any]]:
-    """当用户仅给出快节奏一句话需求且未拆节拍时，自动按 ~2s 一拍生成动作推进骨架（防慢动作凑时长）"""
-    phases = [
-        f"explosive launch and initial engagement: {action}" if action else "explosive launch and initial high-speed clash",
-        "rapid consecutive exchange with sharp dodges, strikes, and flying sparks",
-        "high-momentum counter-maneuver breaking the opponent's guard",
-        "heavy escalating impact shaking surrounding dust and debris",
-        "dynamic aerial or lateral reposition with immediate follow-up strike",
-        "decisive finishing clash driving an explosive shockwave into a sharp hold",
-    ]
+    """当用户仅给出快节奏一句话需求且未拆节拍时，自动按 ~2s 一拍生成动作推进骨架（区分远程/空战与近战）"""
+    is_ranged_aerial = bool(re.search(r"\b(beam|blast|repulsor|laser|missile|rocket|shoot|firing|fire|ranged|hover|aerial|fly|flying)\b", action or "", flags=re.IGNORECASE))
+    if is_ranged_aerial:
+        phases = [
+            f"high-speed aerial launch and opening ranged salvo: {action}",
+            "agile mid-air strafing arc firing rapid palm energy beams while dodging sweeping attacks",
+            "tight barrel-roll evasion around incoming hurled debris with continuous wrist-cannon suppressive fire",
+            "elevated hover lock-on unleashing twin concentrated energy blasts driving sparks and smoke",
+            "acrobatic drop-dive flank maneuver weaving past massive limbs at blinding speed",
+            "decisive full-power ranged beam barrage erupting into a towering shockwave and crisp hold",
+        ]
+    else:
+        phases = [
+            f"explosive launch and initial engagement: {action}" if action else "explosive launch and initial high-speed clash",
+            "rapid consecutive exchange with sharp dodges, strikes, and flying sparks",
+            "high-momentum counter-maneuver breaking the opponent's guard",
+            "heavy escalating impact shaking surrounding dust and debris",
+            "dynamic aerial or lateral reposition with immediate follow-up strike",
+            "decisive finishing clash driving an explosive shockwave into a sharp hold",
+        ]
     step = 2
     beats: List[Dict[str, Any]] = []
     t = 0

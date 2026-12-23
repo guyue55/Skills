@@ -205,6 +205,7 @@ python3 skills/topic-ai-video-creative-engine/scripts/director_audit_gate.py \
 *   📖 **提示词语法与焦段词典**：[`references/02_cinematic_prompt_grammar.md`](references/02_cinematic_prompt_grammar.md)
 *   📖 **120 大导演流派与调度**：[`references/03_director_archetypes_and_blocking.md`](references/03_director_archetypes_and_blocking.md)
 *   📖 **小白到进阶零黑话避坑手册 (ZPD)**：[`references/15_zpd_creator_quickstart_and_pitfalls.md`](references/15_zpd_creator_quickstart_and_pitfalls.md)
+*   📖 **2026 黄金样片提示词库 (Golden Few-Shot)**：[`references/16_golden_prompt_examples_2026.md`](references/16_golden_prompt_examples_2026.md)
 *   📖 **动作力学与三层特效**：[`references/04_action_kinetics_and_vfx.md`](references/04_action_kinetics_and_vfx.md)
 *   📖 **FACS 微表情与眼神轨迹**：[`references/05_facs_acting_and_micro_expressions.md`](references/05_facs_acting_and_micro_expressions.md)
 *   📖 **音频混音与 Voice ID 矩阵**：[`references/06_audio_mixing_and_voice_matrix.md`](references/06_audio_mixing_and_voice_matrix.md)

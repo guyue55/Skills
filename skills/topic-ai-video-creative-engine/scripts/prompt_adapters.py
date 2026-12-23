@@ -319,7 +319,7 @@ def _normalize_veo_negative(neg: str) -> str:
     if not neg:
         return ""
     items = []
-    for raw in neg.split(","):
+    for raw in re.split(r"[,，]", neg):
         cleaned = re.sub(r"^\s*(?:no|do\s+not\s+show|don't\s+show|do\s+not|don't|without|avoid)\s+", "", raw.strip(), flags=re.IGNORECASE).strip()
         if cleaned:
             items.append(cleaned)

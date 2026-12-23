@@ -267,10 +267,6 @@ def _render_zpd_card(res: Dict[str, Any], preset_tip: str = "") -> str:
         lines.append(f"   - ⚠️ 时长提醒：{vparams['duration_warning']}")
     if vparams.get("freshness_required"):
         lines.append(f"   - 🌐 保鲜提醒：{vparams['freshness_warning']}")
-    if vparams.get("beats_auto_generated"):
-        lines.append("   - ⚡ 自动拆拍：已由导演+适配器按 ~2s 一拍自动补齐快节奏攻防骨架（防慢动作拖沓），无需你手动拆节拍。")
-    if vparams.get("continuity_auto_locked"):
-        lines.append("   - 🏛️ 自动锁背景：检测到大幅度甩镜，已自动注入固定背景建筑与光影约束，降低背景柱子/建筑闪烁。")
     for pw in vparams.get("preflight_warnings", []):
         lines.append(f"   - 🛡️ {pw}")
     if any(k in vid.get("prompt", "") for k in ("180-degree axis", "previous frame", "Continuity lock:", "screen-")):
